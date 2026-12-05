@@ -143,6 +143,12 @@
     // three times in an hour over home Wi-Fi, where its 2.5 Mbit/s hour
     // before lost none -- the uplink of 2026-10-14 again.
     const PHONE_CAMERA_CEILING = 2500000;
+    // [Sozvon fork] A shared screen goes to every viewer unchanged (a screen
+    // share is never simulcast), so its rate is multiplied by the audience.
+    // 1.0 Mbit/s keeps slides, text and code sharp -- the content a screen
+    // share actually carries -- and lets a 6-7 Mbit/s server serve ~6
+    // viewers instead of 4.
+    const SCREENSHARE_CEILING = 1000000;
     // [Sozvon fork] Start lower (600 kbit/s): a new stream on a narrow server
     // uplink should not open at a rate the path cannot hold, or the first
     // seconds of every call flood it and the jitter buffer breaks the audio.
@@ -405,6 +411,10 @@
         /** @type {number|null} */
         this.startCap = sanitizeCap(startCap);
         this.camera = label === 'camera';
+        /** [Sozvon fork] Screenshare carries its own, fixed ceiling: it
+         * cannot use simulcast, so every viewer receives the same layers and
+         * its rate is multiplied by the audience size. */
+        this.screenshare = label === 'screenshare';
         /** The largest picture seen on the stream, by its short side. */
         this.maxLines = 0;
         /** Whether video has arrived since the start or since it stopped. */
@@ -442,6 +452,12 @@
      * @returns {number|null}
      */
     Controller.prototype.ceiling = function() {
+        // [Sozvon fork] A shared screen is forwarded to every viewer as a
+        // single layer (no simulcast on a screen share), so this number is
+        // paid once per viewer.  1.5 Mbit/s keeps slides and code legible
+        // while letting a 6-7 Mbit/s server serve several viewers.
+        if(this.screenshare)
+            return SCREENSHARE_CEILING;
         if(!this.camera)
             return null;
         for(let [lines, ceiling] of CAMERA_CEILING)
@@ -852,7 +868,7 @@
     };
 
     const api = {
-        CAMERA_CEILING, PHONE_CAMERA_CEILING, CONGESTED, HEALTHY, EXCESS_CONGESTED, EXCESS_HEALTHY, PROVEN_BELOW,
+        CAMERA_CEILING, PHONE_CAMERA_CEILING, SCREENSHARE_CEILING, CONGESTED, HEALTHY, EXCESS_CONGESTED, EXCESS_HEALTHY, PROVEN_BELOW,
         PATH_MEMORY, PATH_LOWER_AFTER, SETTLE, MIN_CAP, MAX_CAP, RELEASE_AT, START_CAP,
         DECREASE, INCREASE,
         INCREASE_UNUSED, UNUSED_BELOW,

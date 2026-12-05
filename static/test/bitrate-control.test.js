@@ -620,8 +620,20 @@ test('a camera at its ceiling is still cut when playback suffers', () => {
     assert.ok(ctl.cap < 1200000);
 });
 
-test('a shared screen or a video file is still lifted', () => {
-    for(let label of ['screenshare', 'video', undefined]) {
+test('a shared screen is held to its own ceiling, unchanged otherwise', () => {
+    // [Sozvon fork] A screen share is never simulcast, so every viewer gets
+    // the same rate and it is multiplied by the audience.  It now has a
+    // fixed ceiling instead of being lifted without limit.
+    let ctl = new b.Controller(b.START_CAP, 'screenshare');
+    obeying(ctl, receiver(), 300);
+    assert.strictEqual(ctl.ceiling(), b.SCREENSHARE_CEILING);
+    assert.strictEqual(ctl.cap, b.SCREENSHARE_CEILING);
+});
+
+test('a shared video file is still lifted', () => {
+    // A file played from disk is not a shared screen: it keeps the old
+    // behaviour and is lifted entirely once healthy.
+    for(let label of ['video', undefined]) {
         let ctl = new b.Controller(b.START_CAP, label);
         obeying(ctl, receiver(), 300);
         assert.strictEqual(ctl.cap, null, String(label));
