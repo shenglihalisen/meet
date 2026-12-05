@@ -22,6 +22,7 @@
 
 # Local artefacts
 /logs/
+/server.log
 /sozvon-rebrand.tar.gz
 /oryn-rebrand.tar.gz
 

@@ -1,3 +1,6 @@
+> **中文 / Fork 说明**：本仓库是 [leyvanah/sozvon](https://github.com/leyvanah/sozvon) 的私有 fork，服务端与上游同源，额外提供中文部署与推流指南。详见 [DEPLOY.md](DEPLOY.md)。
+> **English / Fork note**: This is a private fork of [leyvanah/sozvon](https://github.com/leyvanah/sozvon). The server is identical to upstream; Chinese deployment and streaming guides are added in [DEPLOY.md](DEPLOY.md).
+
 **English** · [Русский](README.ru.md)
 
 # Sozvon
