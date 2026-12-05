@@ -333,7 +333,17 @@ func apiGroupHandler(w http.ResponseWriter, r *http.Request, pth string) {
 		if done {
 			return
 		}
-		err = group.UpdateDescription(g, etag, &newdesc)
+		// [Sozvon fork] Creating a room seeds it with the operator who
+		// created it as its host, so they can log in there as "op".  The
+		// credentials come from the request's Basic auth, which
+		// checkAdmin has already verified.  An edit of an existing room
+		// keeps the user table it already has.
+		hostUser, hostPass, hasAuth := r.BasicAuth()
+		if !hasAuth {
+			hostUser, hostPass = "", ""
+		}
+		err = group.UpdateDescriptionHosted(g, etag, &newdesc,
+			hostUser, hostPass)
 		if err != nil {
 			httpError(w, err)
 			return

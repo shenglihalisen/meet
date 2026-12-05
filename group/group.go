@@ -910,6 +910,18 @@ func AddClient(group string, c Client, creds ClientCredentials) (*Group, error) 
 			return nil, err
 		}
 
+		// [Sozvon fork] Speaker seats are capped.  A visitor holding the
+		// room's speaker code who arrives once the seats are taken joins
+		// as an observer instead of being turned away -- the code says
+		// "I may speak", not "I must".  Operators are never demoted, and
+		// a room without a speaker code is left to the old behaviour.
+		if slices.Contains(perms, "present") &&
+			!slices.Contains(perms, "op") &&
+			g.description.SpeakerCode.Type != "" &&
+			!g.speakerSeatAvailable(perms) {
+			perms = withoutPermission(perms, "present")
+		}
+
 		c.Init(username, perms)
 
 		if !slices.Contains(perms, "op") {
@@ -1338,6 +1350,35 @@ func GetConfiguration() (*Configuration, error) {
 	return configuration.configuration, nil
 }
 
+// withoutPermission returns perms with every entry equal to p removed.
+// Used to demote a speaker to an observer when the seats are full. (Sozvon)
+func withoutPermission(perms []string, p string) []string {
+	out := make([]string, 0, len(perms))
+	for _, x := range perms {
+		if x != p {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// speakerSeatAvailable reports whether one more speaker fits.  Called with
+// the group locked.  Counts the clients that already hold "present" and are
+// not operators; an operator never occupies a speaker seat. (Sozvon)
+func (g *Group) speakerSeatAvailable(perms []string) bool {
+	limit := speakerLimit(g.description)
+	used := 0
+	for _, c := range g.clients {
+		if slices.Contains(c.Permissions(), "op") {
+			continue
+		}
+		if slices.Contains(c.Permissions(), "present") {
+			used++
+		}
+	}
+	return used < limit
+}
+
 func (desc *Description) getPasswordPermission(creds ClientCredentials) (Permissions, error) {
 	if creds.Username == nil {
 		return Permissions{}, errors.New("username not provided")
@@ -1353,6 +1394,18 @@ func (desc *Description) getPasswordPermission(creds ClientCredentials) (Permiss
 			} else {
 				return Permissions{}, ErrBadPassword
 			}
+		}
+	}
+
+	// [Sozvon fork] A per-room speaker code stands in for a user entry.
+	// It is checked before the wildcard user so that a room relying on
+	// codes cannot be entered as a speaker by guessing nothing.  A wrong
+	// code falls through rather than failing, which is what makes a typo
+	// put the visitor in the audience instead of at an error screen.
+	if desc.SpeakerCode.Type != "" && creds.Password != "" {
+		ok, err := desc.SpeakerCode.Match(creds.Password)
+		if err == nil && ok {
+			return Permissions{name: "present"}, nil
 		}
 	}
 
@@ -1423,9 +1476,20 @@ func (desc *Description) GetPermission(groupname string, creds ClientCredentials
 		username = *creds.Username
 		ps, err := desc.getPasswordPermission(creds)
 		if err != nil {
-			return "", nil, err
+			// [Sozvon fork] A room with a speaker code lets anyone in as
+			// an observer: the code is the only credential, and a visitor
+			// who does not have it (or mistypes it) is the audience, not
+			// an error.  A bad password for a named account is still an
+			// error, so the host learns that their own login failed.
+			if desc.SpeakerCode.Type != "" &&
+				errors.Is(err, ErrNoSuchUsername) {
+				perms = nil
+			} else {
+				return "", nil, err
+			}
+		} else {
+			perms = ps.Permissions(desc)
 		}
-		perms = ps.Permissions(desc)
 	} else {
 		return "", nil, errors.New("neither username nor token provided")
 	}

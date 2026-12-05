@@ -709,6 +709,25 @@ function setChangePassword(username) {
 async function join() {
     let username = getInputElement('username').value.trim();
     let credentials;
+
+    // [Sozvon fork] The front page hands the speaker code over in
+    // sessionStorage; fill it in before reading the password field, so a
+    // visitor who typed the code once is not asked for it again.  Cleared
+    // once used: it belongs to this room and this visit, and a stale code
+    // sitting in the field would be sent on the next join.
+    (function fillSpeakerCode() {
+        try {
+            let code = sessionStorage.getItem('sozvon-speaker-code');
+            if(!code)
+                return;
+            let pw = getInputElement('password');
+            if(pw && !pw.value) {
+                pw.value = code;
+                pw.dataset.fromSpeakerCode = '1';
+            }
+        } catch(e) { /* private mode */ }
+    })();
+
     // A remember-token is bound to the operator who minted it: the server uses
     // the token's username and ignores the one we send. So if the user has
     // edited the name to join as somebody else, drop the token and fall through

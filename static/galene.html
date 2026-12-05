@@ -268,7 +268,12 @@
                              autocomplete="username" class="form-control"/>
                     </div>
                     <div id="passwordform">
-                      <label for="password" data-i18n="login.password">Password</label>
+                      <!-- [Sozvon fork] This field takes either the host's
+                           account password or the room's speaker code; the
+                           server tells them apart.  Labelled for the common
+                           case, since a visitor who has no code joins as an
+                           observer anyway. -->
+                      <label for="password" data-i18n="login.password">授权码 / 密码</label>
                       <input id="password" type="password" name="password"
                              autocomplete="current-password" class="form-control"/>
                     </div>

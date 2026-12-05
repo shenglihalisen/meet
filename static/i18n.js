@@ -13,6 +13,10 @@
 
     const translations = {
         en: {
+            'home.roomPlaceholder': 'e.g. meeting1',
+            'home.speakerCode': 'Speaker code (optional):',
+            'home.speakerCodeHint': 'Speakers fill this in; observers leave it empty',
+            'home.audienceNote': 'You may join without a code — you will watch and listen, but not speak.',
             // Login / join
             'login.lobbyNote': 'This is a private room. Enter your name below and the host will let you in.',
             'login.username': 'Username',
@@ -331,6 +335,10 @@
             'browser.unsupported': 'Your browser does not support video calls. Please open this link in Chrome, Firefox, Safari or Edge.',
         },
         zh: {
+            'home.roomPlaceholder': '例如：meeting1',
+            'home.speakerCode': '授权码（可选）：',
+            'home.speakerCodeHint': '对话者请填写，观众留空',
+            'home.audienceNote': '不填授权码也可以进入——你将以观众身份观看，可以听，不能发言。',
             'login.lobbyNote': '这是一个私密房间。在下方输入你的名字，主持人会让你进入。',
             'login.username': '用户名',
             'login.password': '密码',

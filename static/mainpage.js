@@ -24,11 +24,24 @@ document.getElementById('groupform').onsubmit = async function(e) {
     e.preventDefault();
     clearError();
     let groupinput = document.getElementById('group')
+    let codeinput = document.getElementById('speakercode');
     let button = document.getElementById('submitbutton');
 
     let group = groupinput.value.trim();
     if(group === '')
         return;
+
+    // [Sozvon fork] Remember the speaker code for the room page, which
+    // fills it into the password field.  An empty code clears it, so a
+    // visitor who removes the code joins as an observer next time.
+    try {
+        let code = codeinput ? codeinput.value : '';
+        if(code)
+            sessionStorage.setItem('sozvon-speaker-code', code);
+        else
+            sessionStorage.removeItem('sozvon-speaker-code');
+    } catch(e) { /* private mode: the code is typed again in the room */ }
+
     let url = '/group/' + group + '/';
     let statusUrl = url + '.status.json';
 

@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>主播管理 - SOZVON</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" type="image/svg+xml" href="/theme/favicon.svg"/>
+  <style>
+    :root {
+      --bg: #12141a;
+      --card: #1b1f28;
+      --border: #2a303c;
+      --text: #e7eaf0;
+      --muted: #8b93a5;
+      --accent: #3b82f6;
+      --ok: #22c55e;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+      padding: 32px 20px;
+      min-height: 100vh;
+    }
+    .wrap { max-width: 860px; margin: 0 auto; }
+    h1 { font-size: 22px; font-weight: 600; margin-bottom: 6px; }
+    .sub { color: var(--muted); font-size: 14px; margin-bottom: 28px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px;
+      margin-bottom: 20px;
+    }
+    .card h2 { font-size: 16px; font-weight: 600; margin-bottom: 16px; }
+    label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+    input {
+      width: 100%;
+      background: #141821;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      color: var(--text);
+      padding: 11px 13px;
+      font-size: 14px;
+      margin-bottom: 14px;
+      outline: none;
+    }
+    input:focus { border-color: var(--accent); }
+    .row { display: flex; gap: 14px; }
+    .row > div { flex: 1; }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: 0;
+      border-radius: 9px;
+      padding: 11px 22px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    button:disabled { opacity: .5; cursor: default; }
+    button.ghost { background: transparent; border: 1px solid var(--border); color: var(--text); }
+    .msg { font-size: 13px; margin-top: 12px; min-height: 20px; }
+    .msg.ok { color: var(--ok); }
+    .msg.err { color: var(--err); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 500; }
+    .empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
+    .tag {
+      display: inline-block;
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 20px;
+      background: #23304a;
+      color: #93b4f5;
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>主播管理</h1>
+  <p class="sub">创建会议室、设置授权码与开放时间。观众不需要任何凭据即可观看。</p>
+
+  <div class="card" id="logincard">
+    <h2>主播登录</h2>
+    <label for="hostuser">账号</label>
+    <input id="hostuser" type="text" autocomplete="username" placeholder="主播账号"/>
+    <label for="hostpass">密码</label>
+    <input id="hostpass" type="password" autocomplete="current-password" placeholder="主播密码"/>
+    <button id="loginbtn">登录</button>
+    <div class="msg" id="loginmsg"></div>
+  </div>
+
+  <div id="panel" style="display:none">
+    <div class="card">
+      <h2>创建会议室</h2>
+      <label for="rname">房间号（观众用它进入，建议英文或数字）</label>
+      <input id="rname" type="text" placeholder="例如：meeting1"/>
+      <div class="row">
+        <div>
+          <label for="rcode">授权码（对话者填写）</label>
+          <input id="rcode" type="text" placeholder="留空则无需授权码"/>
+        </div>
+        <div>
+          <label for="rlimit">对话者人数上限</label>
+          <input id="rlimit" type="number" min="0" max="20" value="2"/>
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="rfrom">开放时间（可留空，预约用）</label>
+          <input id="rfrom" type="datetime-local"/>
+        </div>
+        <div>
+          <label for="rto">关闭时间（可留空，长期房间别填）</label>
+          <input id="rto" type="datetime-local"/>
+        </div>
+      </div>
+      <button id="createbtn">创建</button>
+      <div class="msg" id="createmsg"></div>
+    </div>
+
+    <div class="card">
+      <h2>已有会议室 <button class="ghost" id="refreshbtn" style="float:right;padding:5px 12px;font-size:12px">刷新</button></h2>
+      <div id="roomlist"><div class="empty">还没有会议室。</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+// The host account is the server's admin user; every request below carries
+// its Basic credentials. Kept in sessionStorage so a refresh does not log
+// the host out, and dropped when the tab closes.
+const STORE = 'sozvon-host-auth';
+
+let auth = null;
+
+function creds() {
+    return auth ? 'Basic ' + btoa(auth.user + ':' + auth.pass) : '';
+}
+
+function el(id) { return document.getElementById(id); }
+
+function say(which, text, ok) {
+    const m = el(which);
+    m.textContent = text;
+    m.className = 'msg ' + (ok ? 'ok' : 'err');
+}
+
+// A room name becomes a file name on the server; keep it to what the
+// server's own validator accepts rather than letting it 400 later.
+function validRoomName(n) {
+    return /^[A-Za-z0-9_.@-]{1,64}$/.test(n);
+}
+
+async function login() {
+    const user = el('hostuser').value.trim();
+    const pass = el('hostpass').value;
+    if(!user || !pass) {
+        say('loginmsg', '请填写账号和密码。', false);
+        return;
+    }
+    el('loginbtn').disabled = true;
+    try {
+        const resp = await fetch('/galene-api/v0/.groups', {
+            headers: { 'Authorization': 'Basic ' + btoa(user + ':' + pass) },
+        });
+        if(!resp.ok) {
+            say('loginmsg', resp.status === 401 ? '账号或密码错误。' : '登录失败：' + resp.status, false);
+            return;
+        }
+        auth = { user, pass };
+        try { sessionStorage.setItem(STORE, JSON.stringify(auth)); } catch(e) {}
+        el('loginmsg').textContent = '';
+        el('logincard').style.display = 'none';
+        el('panel').style.display = '';
+        document.querySelector('h1').textContent = '主播管理 — ' + user;
+        await refreshRooms();
+    } catch(e) {
+        say('loginmsg', '无法连接服务器：' + e, false);
+    } finally {
+        el('loginbtn').disabled = false;
+    }
+}
+
+function toLocalInput(iso) {
+    if(!iso) return '';
+    const d = new Date(iso);
+    if(isNaN(d)) return '';
+    const p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+async function refreshRooms() {
+    const box = el('roomlist');
+    box.innerHTML = '<div class="empty">加载中…</div>';
+    try {
+        const resp = await fetch('/galene-api/v0/.groups', { headers: { 'Authorization': creds() } });
+        if(!resp.ok) { box.innerHTML = '<div class="empty">无法读取房间列表：' + resp.status + '</div>'; return; }
+        const names = await resp.json();
+        const list = (names || []).filter(n => !n.startsWith('hub/'));
+        if(list.length === 0) {
+            box.innerHTML = '<div class="empty">还没有会议室。</div>';
+            return;
+        }
+        // Fetch each description for its code and time window.
+        const rows = await Promise.all(list.map(async n => {
+            try {
+                const r = await fetch('/galene-api/v0/.groups/' + encodeURIComponent(n), { headers: { 'Authorization': creds() } });
+                if(!r.ok) return { name: n };
+                return Object.assign({ name: n }, await r.json());
+            } catch(e) { return { name: n }; }
+        }));
+        let html = '<table><tr><th>房间号</th><th>授权码</th><th>对话者上限</th><th>开放时间</th><th></th></tr>';
+        for(const r of rows) {
+            // The server never sends the code itself, only whether one is
+            // set: `has-speaker-code` is derived on the way out.
+            const code = r['has-speaker-code'] ? '已设置' : '—';
+            const limit = r['speaker-limit'] || 2;
+            const from = r['not-before'] ? toLocalInput(r['not-before']).replace('T', ' ') : '立即';
+            const to = r['expires'] ? toLocalInput(r['expires']).replace('T', ' ') : '长期';
+            html += `<tr>
+              <td><strong>${r.name}</strong></td>
+              <td>${code}</td>
+              <td>${limit}</td>
+              <td><span class="tag">${from} → ${to}</span></td>
+              <td><a href="/group/${encodeURIComponent(r.name)}/" target="_blank" style="color:#6ea8fe">进入</a></td>
+            </tr>`;
+        }
+        html += '</table>';
+        box.innerHTML = html;
+    } catch(e) {
+        box.innerHTML = '<div class="empty">加载失败：' + e + '</div>';
+    }
+}
+
+async function createRoom() {
+    const name = el('rname').value.trim();
+    const code = el('rcode').value;
+    const limit = parseInt(el('rlimit').value, 10) || 0;
+    const from = el('rfrom').value;
+    const to = el('rto').value;
+
+    if(!name) { say('createmsg', '请填写房间号。', false); return; }
+    if(!validRoomName(name)) { say('createmsg', '房间号只能用字母、数字和 . _ @ -', false); return; }
+
+    const body = { 'max-clients': 0 };
+    if(code) body['speaker-code'] = { type: 'plain', key: code };
+    if(limit > 0) body['speaker-limit'] = limit;
+    if(from) body['not-before'] = new Date(from).toISOString();
+    if(to) body['expires'] = new Date(to).toISOString();
+
+    el('createbtn').disabled = true;
+    try {
+        const resp = await fetch('/galene-api/v0/.groups/' + encodeURIComponent(name), {
+            method: 'PUT',
+            headers: { 'Authorization': creds(), 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        if(resp.status === 201) {
+            say('createmsg', `会议室「${name}」已创建。观众链接：${location.origin}/group/${name}/`, true);
+            el('rname').value = ''; el('rcode').value = '';
+            await refreshRooms();
+        } else if(resp.status === 204) {
+            say('createmsg', `会议室「${name}」已更新。`, true);
+            await refreshRooms();
+        } else if(resp.status === 403 || resp.status === 401) {
+            say('createmsg', '没有权限：请确认已用主播账号登录。', false);
+        } else {
+            say('createmsg', '创建失败：' + resp.status + ' ' + (await resp.text()).slice(0, 120), false);
+        }
+    } catch(e) {
+        say('createmsg', '创建失败：' + e, false);
+    } finally {
+        el('createbtn').disabled = false;
+    }
+}
+
+el('loginbtn').onclick = login;
+el('hostpass').onkeydown = e => { if(e.key === 'Enter') login(); };
+el('createbtn').onclick = createRoom;
+el('refreshbtn').onclick = refreshRooms;
+
+// Restore a previous login in this tab.
+try {
+    const saved = sessionStorage.getItem(STORE);
+    if(saved) {
+        auth = JSON.parse(saved);
+        el('hostuser').value = auth.user;
+        (async () => {
+            const resp = await fetch('/galene-api/v0/.groups', { headers: { 'Authorization': creds() } });
+            if(resp.ok) {
+                el('logincard').style.display = 'none';
+                el('panel').style.display = '';
+                document.querySelector('h1').textContent = '主播管理 — ' + auth.user;
+                await refreshRooms();
+            } else {
+                auth = null;
+                sessionStorage.removeItem(STORE);
+            }
+        })();
+    }
+} catch(e) {}
+</script>
+</body>
+</html>

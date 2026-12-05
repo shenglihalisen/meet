@@ -42,12 +42,25 @@
       </div>
 
       <form id="groupform">
-        <label for="group" data-i18n="home.group">Group:</label>
-        <input id="group" type="text" name="group" class="form-control form-control-inline" autofocus/>
+        <label for="group" data-i18n="home.group">房间号：</label>
+        <input id="group" type="text" name="group" class="form-control form-control-inline" autofocus
+               data-i18n-placeholder="home.roomPlaceholder" placeholder="例如：meeting1"/>
+
+        <!-- [Sozvon fork] The speaker code travels with the visitor from
+             the front page to the room, so they type it once.  It is kept
+             in sessionStorage rather than the URL: a code in a URL ends up
+             in history and in whatever it is pasted into. -->
+        <label for="speakercode" data-i18n="home.speakerCode">授权码（可选）：</label>
+        <input id="speakercode" type="password" name="speakercode"
+               class="form-control form-control-inline" autocomplete="off"
+               data-i18n-placeholder="home.speakerCodeHint" placeholder="对话者请填写，观众留空"/>
+
         <input id='submitbutton' type="submit" value="Join" class="btn btn-blue btn-large" data-i18n-value="home.join"/><br/>
       </form>
 
       <p id="errormessage"></p>
+
+      <p class="audience-note" data-i18n="home.audienceNote">不填授权码也可以进入——你将以观众身份观看，可以听，不能发言。</p>
   
       <div id="public-groups" class="groups">
         <h2 data-i18n="home.publicGroups">Public groups</h2>

@@ -256,6 +256,26 @@ type Description struct {
 	// The URL of the authentication portal, if any.
 	AuthPortal string `json:"authPortal,omitempty"`
 
+	// [Sozvon fork] A per-room authorisation code that turns a plain
+	// visitor into a speaker.  Anyone may join the room as an observer
+	// without credentials; typing this code in the password field grants
+	// the "present" permissions instead, up to SpeakerLimit holders at a
+	// time.  A wrong or empty code is not an error: the client is silently
+	// treated as an observer, so spectators need nothing and a typo does
+	// not lock anyone out.
+	SpeakerCode Password `json:"speaker-code,omitempty"`
+
+	// [Sozvon fork] How many speakers (present permission) the room
+	// admits at once, the host excluded.  Zero means the default of
+	// DefaultSpeakerLimit.
+	SpeakerLimit int `json:"speaker-limit,omitempty"`
+
+	// [Sozvon fork] Reports, to a management page, whether a speaker code
+	// is set.  Derived, never persisted and never the code itself: the
+	// Password type marshals an empty key to null, which cannot be told
+	// from "no code at all".
+	HasSpeakerCode bool `json:"has-speaker-code,omitempty"`
+
 	// Codec preferences.  If empty, a suitable default is chosen in
 	// the APIFromNames function.
 	Codecs []string `json:"codecs,omitempty"`
@@ -269,6 +289,19 @@ type Description struct {
 }
 
 const DefaultMaxHistoryAge = 4 * time.Hour
+
+// [Sozvon fork] The number of authorisation-code speakers a room admits
+// when it does not say otherwise.  Fixed at two: the intended shape of a
+// Sozvon room is one host, two speakers and any number of observers.
+const DefaultSpeakerLimit = 2
+
+// speakerLimit returns how many speakers the room admits.
+func speakerLimit(desc *Description) int {
+	if desc.SpeakerLimit > 0 {
+		return desc.SpeakerLimit
+	}
+	return DefaultSpeakerLimit
+}
 
 func maxHistoryAge(desc *Description) time.Duration {
 	if desc.MaxHistoryAge != 0 {
@@ -352,6 +385,11 @@ func GetSanitisedDescription(name string) (*Description, string, error) {
 	desc.Users = nil
 	desc.WildcardUser = nil
 	desc.AuthKeys = nil
+	// [Sozvon fork] The speaker code is a credential like any other: the
+	// key must not leave the server.  Drop it entirely and report only
+	// whether one is set.
+	desc.HasSpeakerCode = d.SpeakerCode.Type != ""
+	desc.SpeakerCode = Password{}
 	return &desc, makeETag(desc.fileSize, desc.modTime), nil
 }
 
@@ -366,6 +404,59 @@ func GetDescriptionTag(name string) (string, error) {
 
 func makeETag(fileSize int64, modTime time.Time) string {
 	return fmt.Sprintf("\"%v-%v\"", fileSize, modTime.UnixNano())
+}
+
+// UpdateDescriptionHosted is UpdateDescription for a room being created by
+// an operator: it seeds the room's user table with that operator as "op",
+// so the host can log into the room they just made.  A client may never
+// send a user table (`UpdateDescription` refuses one), which is why this is
+// a separate entry point used only by the server. (Sozvon)
+func UpdateDescriptionHosted(name, etag string, desc *Description,
+	host, hostPassword string) error {
+	if desc.Users != nil || desc.WildcardUser != nil || desc.AuthKeys != nil {
+		return errors.New("description is not sanitised")
+	}
+
+	groups.mu.Lock()
+	defer groups.mu.Unlock()
+
+	oldetag := ""
+	var filename string
+	old, err := readDescription(name, false)
+	if err == nil {
+		oldetag = makeETag(old.fileSize, old.modTime)
+		filename = old.FileName
+	} else if errors.Is(err, os.ErrNotExist) {
+		old = nil
+		filename = filepath.Join(
+			Directory, path.Clean("/"+name)+".json",
+		)
+	} else {
+		return err
+	}
+
+	if oldetag != etag {
+		return ErrTagMismatch
+	}
+
+	newdesc := *desc
+	if old != nil {
+		// An existing room keeps its user table: the host's own password
+		// lives there and must survive an edit that does not mention it.
+		newdesc.Users = old.Users
+		newdesc.WildcardUser = old.WildcardUser
+		newdesc.AuthKeys = old.AuthKeys
+	} else if host != "" {
+		key := hostPassword
+		newdesc.Users = map[string]UserDescription{
+			host: {
+				Password:    Password{Type: "plain", Key: &key},
+				Permissions: Permissions{name: "op"},
+			},
+		}
+	}
+
+	return rewriteDescriptionFile(filename, &newdesc)
 }
 
 // DeleteDescription deletes a description (and therefore persistently
