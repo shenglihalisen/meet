@@ -4234,10 +4234,17 @@ async function setUpStream(c, stream) {
                     rid: 'h',
                     maxBitrate: bps || unlimitedRate,
                 });
+                // [Sozvon fork] The low layer is what viewers receive by
+                // default.  Inter-frame prediction already drops unchanged
+                // pixels; the remaining cost is simply the number of frames,
+                // so the viewer layer is held to 15 fps.  At 30 fps every
+                // viewer paid for frames a viewer hardly notices, and on a
+                // small server uplink that is half the audience capacity.
                 encodings.push({
                     rid: 'l',
                     scaleResolutionDownBy: 2,
                     maxBitrate: simulcastRate,
+                    maxFramerate: 15,
                 });
             } else {
                 encodings.push({
