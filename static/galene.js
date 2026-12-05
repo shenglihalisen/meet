@@ -4137,7 +4137,11 @@ function cancelReconsiderParameters() {
 }
 
 const unlimitedRate = 1000000000;
-const simulcastRate = 100000;
+// [Sozvon fork] The low simulcast layer is what viewers receive by default
+// (see the "low quality" receive option), so it has to be watchable: at
+// 100 kbit/s a 360p picture was visibly blocky.  250 kbit/s keeps faces
+// recognisable while costing a fifth of the high layer.
+const simulcastRate = 250000;
 const hqAudioRate = 128000;
 
 /**

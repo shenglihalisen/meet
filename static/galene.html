@@ -761,8 +761,12 @@
               <option value="" data-i18n="opt.nothing">nothing</option>
               <option value="audio" data-i18n="opt.audioOnly">audio only</option>
               <option value="screenshare" data-i18n="opt.screenshareOnly">screenshare only</option>
-              <option value="everything-low" data-i18n="opt.lowQuality">low quality</option>
-              <option value="everything" selected data-i18n="opt.everything">everything</option>
+              <!-- [Sozvon fork] Default to the low simulcast layer: on a small
+                   server uplink a room of viewers each pulling the high layer
+                   saturates it within two or three people.  Viewers who want
+                   the sharp picture can pick "everything" themselves. -->
+              <option value="everything-low" selected data-i18n="opt.lowQuality">low quality</option>
+              <option value="everything" data-i18n="opt.everything">everything</option>
             </select>
           </form>
 
