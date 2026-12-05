@@ -481,6 +481,14 @@ function reflectSettings() {
         store = true;
     }
 
+    // [Sozvon fork] Low-data mode, off unless it was turned on before.
+    if(settings.hasOwnProperty('lowDataMode')) {
+        getInputElement('lowdatabox').checked = settings.lowDataMode;
+    } else {
+        settings.lowDataMode = getInputElement('lowdatabox').checked;
+        store = true;
+    }
+
     if(settings.hasOwnProperty('mirrorView')) {
         getInputElement('mirrorbox').checked = settings.mirrorView;
     } else {
@@ -2249,6 +2257,17 @@ getInputElement('blackboardbox').onchange = function(e) {
     replaceCameraStream();
 };
 
+// [Sozvon fork] Low-data mode: re-open the camera so the new size and frame
+// rate take effect, and re-decide adaptation because the ceiling changed.
+getInputElement('lowdatabox').onchange = function(e) {
+    e.preventDefault();
+    if(!(this instanceof HTMLInputElement))
+        throw new Error('Unexpected type for this');
+    updateSettings({lowDataMode: this.checked});
+    decideAdaptation();
+    replaceCameraStream();
+};
+
 getInputElement('preprocessingbox').onchange = async function(e) {
     e.preventDefault();
     if(!(this instanceof HTMLInputElement))
@@ -2484,6 +2503,12 @@ async function refilterCameraNow() {
  * @returns {MediaTrackConstraints}
  */
 function captureSize(settings) {
+    // [Sozvon fork] Low-data mode wins over everything else: a narrow server
+    // uplink is the constraint, so the picture is cut first and the format
+    // / blackboard choices follow their own limits only after it is off.
+    if(settings.lowDataMode)
+        return {aspectRatio: {ideal: 4/3},
+                width: {ideal: 480}, height: {ideal: 360}};
     let resolution = settings.resolution;
     if(resolution)
         return {width: {ideal: resolution[0]}, height: {ideal: resolution[1]}};
@@ -2494,6 +2519,12 @@ function captureSize(settings) {
                 width: {ideal: 1280}, height: {ideal: 960}};
     return plainCaptureSize();
 }
+
+/** [Sozvon fork] Frame rate to ask the camera for: half in low-data mode. */
+function captureFrameRate(settings) {
+    return settings.lowDataMode ? 15 : 30;
+}
+
 
 /**
  * Sozvon: true while captureSize() asks for the bigger picture a cut needs.
@@ -2564,11 +2595,15 @@ function openCaptureSize(settings) {
  */
 async function resizeCapture(c, track, settings) {
     let want = captureSize(settings);
-    let key = JSON.stringify(want);
+    // [Sozvon fork] The frame rate travels with the size: low-data mode asks
+    // for 15 fps, and a camera that was opened at 30 must be told.
+    let fps = captureFrameRate(settings);
+    let constrained = Object.assign({}, want, {frameRate: {ideal: fps}});
+    let key = JSON.stringify(constrained);
     if(c.userdata.captureSize === key)
         return;
     try {
-        await track.applyConstraints(want);
+        await track.applyConstraints(constrained);
         c.userdata.captureSize = key;
     } catch(e) {
         // the camera goes on at the size it has, which is still a picture

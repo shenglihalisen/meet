@@ -806,6 +806,14 @@
             <label for="blackboardbox" data-i18n="settings.blackboard">Blackboard mode</label>
           </form>
 
+          <!-- [Sozvon fork] Low-data mode for a narrow server uplink: a
+               smaller picture at half the frame rate, so more participants
+               fit in the same budget. Off by default; the trade is clarity. -->
+          <form>
+            <input id="lowdatabox" type="checkbox"/>
+            <label for="lowdatabox" data-i18n="settings.lowdata">Low-data mode (480x360, 15 fps)</label>
+          </form>
+
           <form>
             <input id="multisharebox" type="checkbox"/>
             <label for="multisharebox" data-i18n="settings.multishare">Allow multiple screen shares</label>

@@ -126,7 +126,11 @@
     // on a small VPS several cameras at those rates saturate the uplink and
     // everyone degrades at once.  Roughly halved so 4-6 participants fit in
     // the same budget; faces stay sharp at the default 640x480 capture.
+    // The 360 tier is the web client's low-data mode (480x360 at 15 fps):
+    // half the frame rate needs far fewer bits, and asking for more would
+    // spend the uplink on detail nobody can see at that size.
     const CAMERA_CEILING = [
+        [360, 500000],              // 480x360, low-data mode
         [540, 1200000],             // 640x480, the default capture
         [960, 2500000],             // 720p, and 1280x960 and what is cut from it
         [Infinity, 4000000],        // 1080p and above (the blackboard mode)
@@ -617,6 +621,14 @@
                 // a camera stays at its ceiling once there
                 if(this.cap < ceiling) {
                     this.cap = Math.min(cap === null ? ceiling : cap, ceiling);
+                    this.changedAt = now;
+                } else if(this.cap > ceiling) {
+                    // [Sozvon fork] The picture shrank under a cap set for a
+                    // bigger one -- switching to low-data mode does exactly
+                    // that.  A cap above the ceiling is trimmed down rather
+                    // than left to be reduced only by congestion, which may
+                    // never come on a healthy path.
+                    this.cap = ceiling;
                     this.changedAt = now;
                 }
             } else {

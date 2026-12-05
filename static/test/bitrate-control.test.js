@@ -741,3 +741,24 @@ test('a picture report leaves out what no poll measured, and polls with no pictu
     assert.strictEqual(r.videoTarget, null);
     assert.ok(Math.abs(r.videoDelay - 0.32) < 1e-9);
 });
+
+test('low-data mode has its own, lower ceiling', () => {
+    // [Sozvon fork] The web client's low-data mode captures 480x360 at 15 fps.
+    // The 360-line tier must cap it well below the default 640x480 camera:
+    // half the frame rate does not need more bits, and on a narrow server
+    // uplink the saved bandwidth is the point of the mode.
+    let ctl = new b.Controller(b.START_CAP, 'camera');
+    let rx = receiver();
+    obeying(ctl, rx, 200, {width: 480, height: 360});
+    assert.strictEqual(ctl.ceiling(), 500000, '480x360 gets 500 kbit/s');
+    assert.strictEqual(ctl.cap, 500000);
+});
+
+test('right below the 360 tier is still the default camera ceiling', () => {
+    // 361 lines is above the low-data tier; the boundary must not leak into
+    // a full-size camera that happens to be a little short.
+    let ctl = new b.Controller(b.START_CAP, 'camera');
+    let rx = receiver();
+    obeying(ctl, rx, 200, {width: 640, height: 480});
+    assert.strictEqual(ctl.ceiling(), 1200000);
+});
