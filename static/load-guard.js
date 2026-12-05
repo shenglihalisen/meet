@@ -83,11 +83,11 @@
         return;                 // under node, for the tests
 
     var strings = {
-        ru: {
-            slow: 'Связь медленная, страница ещё загружается…',
-            retrying: 'Страница загрузилась не полностью, пробуем ещё раз…',
-            failed: 'Страница не загрузилась — похоже, связь нестабильна.',
-            reload: 'Обновить страницу',
+        zh: {
+            slow: '连接较慢，页面仍在加载…',
+            retrying: '页面未完全加载，正在重试…',
+            failed: '页面加载失败——连接似乎不稳定。',
+            reload: '刷新页面',
         },
         en: {
             slow: 'The connection is slow, the page is still loading…',
@@ -106,7 +106,7 @@
         } catch(e) { /* storage may be unavailable */ }
         var nav = (navigator.languages && navigator.languages[0]) ||
             navigator.language || 'en';
-        return /^ru\b/i.test(nav) ? 'ru' : 'en';
+        return /^zh\b/i.test(nav) ? 'zh' : 'en';
     }
     var text = strings[language()];
 

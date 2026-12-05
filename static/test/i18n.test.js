@@ -7,9 +7,9 @@
 //
 //   * A key used in the markup or in galene.js that no table defines.  lookup()
 //     returns the key itself, so the interface renders "toast.somethingBroke".
-//   * A key defined in English but not in Russian.  lookup() falls back to the
-//     English table, so a Russian user silently gets an English sentence in the
-//     middle of a Russian page -- nothing errors, nothing logs.
+//   * A key defined in English but not in Chinese.  lookup() falls back to the
+//     English table, so a Chinese user silently gets an English sentence in the
+//     middle of a Chinese page -- nothing errors, nothing logs.
 //
 // The second is the reason this file reads the tables directly rather than
 // going through t(): the runtime API cannot distinguish "translated" from
@@ -120,31 +120,31 @@ function keysUsedInScripts() {
 test('the tables look like tables', () => {
     const translations = readTranslations();
     assert.deepStrictEqual(
-        Object.keys(translations).sort(), ['en', 'ru'],
-        'expected exactly the en and ru tables',
+        Object.keys(translations).sort(), ['en', 'zh'],
+        'expected exactly the en and zh tables',
     );
     assert.ok(Object.keys(translations.en).length > 100,
               'suspiciously few English strings — did the scan cut short?');
 });
 
-test('every English string has a Russian one', () => {
+test('every English string has a Chinese one', () => {
     const translations = readTranslations();
     const missing = Object.keys(translations.en)
-          .filter(k => !(k in translations.ru));
+          .filter(k => !(k in translations.zh));
     assert.deepStrictEqual(
         missing, [],
-        'these keys fall back to English on a Russian page:\n  ' +
+        'these keys fall back to English on a Chinese page:\n  ' +
         missing.join('\n  '),
     );
 });
 
-test('no Russian string is left over from a deleted English one', () => {
+test('no Chinese string is left over from a deleted English one', () => {
     const translations = readTranslations();
-    const orphans = Object.keys(translations.ru)
+    const orphans = Object.keys(translations.zh)
           .filter(k => !(k in translations.en));
     assert.deepStrictEqual(
         orphans, [],
-        'these Russian keys have no English counterpart, so nothing can ' +
+        'these Chinese keys have no English counterpart, so nothing can ' +
         'reach them:\n  ' + orphans.join('\n  '),
     );
 });
@@ -154,12 +154,12 @@ test('no translation is left as a copy of the English text', () => {
     // A handful of strings are legitimately identical in both languages:
     // proper nouns, symbols, and the language names in the switcher.
     const identical = Object.keys(translations.en).filter(
-        k => translations.ru[k] === translations.en[k] &&
+        k => translations.zh[k] === translations.en[k] &&
              translations.en[k].length > 12,
     );
     assert.deepStrictEqual(
         identical, [],
-        'these Russian strings are verbatim English, which usually means a ' +
+        'these Chinese strings are verbatim English, which usually means a ' +
         'key was copied and not translated:\n  ' + identical.join('\n  '),
     );
 });
@@ -196,11 +196,11 @@ test('placeholders survive translation', () => {
     // means the sentence loses the number or name it was built around.
     const problems = [];
     for(const key of Object.keys(translations.en)) {
-        if(!(key in translations.ru))
+        if(!(key in translations.zh))
             continue;
         const of = s => (s.match(/\{[a-zA-Z0-9_]+\}/g) || []).sort();
         const en = of(translations.en[key]);
-        const ru = of(translations.ru[key]);
+        const ru = of(translations.zh[key]);
         if(JSON.stringify(en) !== JSON.stringify(ru))
             problems.push(`${key}: en ${en} vs ru ${ru}`);
     }
@@ -235,7 +235,7 @@ test('every full-room code the server sends has a translated message', () => {
     for(const code of codes) {
         const key = table[code];
         assert.ok(key, `server code ${code} has no entry in fullRoomMessages`);
-        for(const lang of ['en', 'ru'])
+        for(const lang of ['en', 'zh'])
             assert.ok(translations[lang][key],
                 `${key} (for ${code}) is missing from the ${lang} table`);
     }
