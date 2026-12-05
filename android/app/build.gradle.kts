@@ -356,4 +356,10 @@ dependencies {
     // OpenSSH server offers.  The original com.jcraft:jsch is abandoned and
     // negotiates nothing a 2020s sshd will accept.
     implementation("com.github.mwiede:jsch:0.2.18")
+
+    // WebRTC for native screen sharing via WHIP.  MediaProjection feeds a
+    // VideoCapturer into a PeerConnection, which publishes H.264 to the
+    // server's /group/<name>/.whip endpoint as a virtual participant.
+    // Pinned to a known-good build; webrtc-sdk publishes frequent releases.
+    implementation("io.github.webrtc-sdk:android:137.7151.05")
 }

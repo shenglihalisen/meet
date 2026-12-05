@@ -1934,10 +1934,16 @@ function setButtonsVisibility() {
         ('mediaDevices' in navigator) &&
         ('getUserMedia' in navigator.mediaDevices) &&
         permissions.indexOf('present') >= 0;
-    let canShare = canWebrtc &&
+    // Inside the Android app, getDisplayMedia is unavailable in the WebView,
+    // but the host can share natively over WHIP. Let it decide instead of
+    // hiding the button. (Sozvon)
+    let appShare = !!window.SozvonApp &&
+        typeof window.SozvonApp.canShareScreen === 'function' &&
+        window.SozvonApp.canShareScreen();
+    let canShare = (canWebrtc &&
         ('mediaDevices' in navigator) &&
         ('getDisplayMedia' in navigator.mediaDevices) &&
-        permissions.indexOf('present') >= 0;
+        permissions.indexOf('present') >= 0) || appShare;
     // Camera (present) and microphone (mute) are independent: present tracks
     // the video, mute tracks the audio, so you can have either, both, or
     // neither.  Base the camera buttons on a live video track, not on the mere
@@ -2304,6 +2310,29 @@ document.getElementById('mutebutton').onclick = async function(e) {
 
 document.getElementById('sharebutton').onclick = function(e) {
     e.preventDefault();
+    // Inside the Android app, screen capture is native: the host uses
+    // MediaProjection + WHIP and publishes as a virtual participant. The
+    // WebView itself has no getDisplayMedia. (Sozvon)
+    let app = /** @type{any} */(window).SozvonApp;
+    if(app && typeof app.canShareScreen === 'function' && app.canShareScreen()) {
+        if(typeof app.isScreenSharing === 'function' && app.isScreenSharing()) {
+            if(typeof app.stopScreenShare === 'function')
+                app.stopScreenShare();
+            return;
+        }
+        // Share into the room named in the current group URL. The stream token
+        // is kept in localStorage so it survives reloads without being baked
+        // into the app; an empty token works for rooms that allow anonymous
+        // presenters.
+        let group = decodeURIComponent(
+            (location.pathname.match(/\/group\/([^/]+)/) || [])[1] || '');
+        let token = '';
+        try { token = localStorage.getItem('sozvon.shareToken') || ''; }
+        catch(err) { /* storage can be disabled */ }
+        if(typeof app.startScreenShare === 'function')
+            app.startScreenShare(group, token);
+        return;
+    }
     // Default behaviour: toggle.  If a screen share is already live and the
     // user has not opted into multiple shares, clicking the button stops the
     // current share instead of starting a new one — the button stays

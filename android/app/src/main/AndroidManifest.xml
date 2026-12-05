@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <!-- Only used by the recordings DownloadListener on Android 8 (API 26-28);
          newer versions write to Downloads without it. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
@@ -67,5 +69,13 @@
             android:exported="false"
             android:label="@string/deploy_title"
             android:windowSoftInputMode="adjustResize"/>
+
+        <!-- Owns the MediaProjection for a WHIP screen share. The type is
+             mandatory on Android 14+, and the service must be started from
+             inside the consent callback (see MainActivity). -->
+        <service
+            android:name=".ScreenCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection"/>
     </application>
 </manifest>

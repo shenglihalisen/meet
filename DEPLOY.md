@@ -178,3 +178,45 @@ galene-stream --input "rtmp://127.0.0.1:1935/live/test" \
 ```
 
 **Note**: streaming rooms cannot use E2EE — external publishers cannot encrypt in-browser. This is a protocol-level constraint.
+
+---
+
+## Android 屏幕共享 / Android screen sharing
+
+### 中文
+
+Android 版通过**原生 WHIP 推流**实现屏幕共享（WebView 不支持 `getDisplayMedia`）。屏幕画面以虚拟参会者身份进入房间，与 OBS 推流走同一条已验证的路径。
+
+**前置条件**：Android 10+；服务端有一个允许 H.264/Opus 的推流房间；为该房间生成 token。
+
+**使用步骤**：
+
+1. 在服务端生成 token：`galenectl -insecure -server https://<host>:8443 -admin-username <user> -admin-password <pw> create-token -group whip`
+2. 在手机浏览器/App 中进入 `https://<host>:8443/group/whip/`
+3. 点击「Share Screen」按钮 → 首次会弹出 token 输入框，填入第 1 步的 token（之后本机保存，无需重复）
+4. 系统弹出 MediaProjection 授权 → 允许
+5. 屏幕画面作为名为「Android screen」的虚拟参会者出现在房间中
+6. 再次点击按钮或下拉通知栏停止共享
+
+**技术说明**：MediaProjection → WebRTC `ScreenCapturerAndroid`（1280×720@30fps）→ PeerConnection → WHIP POST/PATCH/DELETE。前台服务持有 MediaProjection，通知栏常驻。APK 因内嵌 WebRTC 原生库从约 20 MB 增至约 67 MB。
+
+**已知限制**：需要 Android 10+；token 与分享房间需服务端预配置；**必须在真机上验证**（本机无模拟器/设备，仅完成构建与服务端协议验证）。
+
+### English
+
+The Android app shares its screen via **native WHIP publishing** (the WebView has no `getDisplayMedia`). The screen appears as a virtual participant, using the same verified path as OBS.
+
+**Prerequisites**: Android 10+; a server room allowing H.264/Opus; a token for that room.
+
+**Steps**:
+
+1. Generate a token: `galenectl -insecure -server https://<host>:8443 -admin-username <user> -admin-password <pw> create-token -group whip`
+2. Open `https://<host>:8443/group/whip/` in the app
+3. Tap "Share Screen" → on first use a native dialog asks for the token (saved on-device afterwards)
+4. Accept Android's MediaProjection consent prompt
+5. The screen appears as a virtual participant named "Android screen"
+6. Tap the button again or use the notification to stop
+
+**Implementation**: MediaProjection → WebRTC `ScreenCapturerAndroid` (1280×720@30fps) → PeerConnection → WHIP POST/PATCH/DELETE. A foreground service holds the projection with a persistent notification. APK grows from ~20 MB to ~67 MB due to bundled WebRTC native libraries.
+
+**Known limits**: Android 10+ only; token and streaming room must be preconfigured server-side; **requires on-device verification** (only build and server-side protocol checks were run locally).

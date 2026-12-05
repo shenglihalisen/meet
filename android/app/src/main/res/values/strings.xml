@@ -137,4 +137,20 @@
         <item>password</item>
         <item>key</item>
     </string-array>
+
+    <!-- Native screen sharing over WHIP -->
+    <string name="screen_share_start">Share screen</string>
+    <string name="screen_share_stop">Stop sharing</string>
+    <string name="screen_share_channel">Screen sharing</string>
+    <string name="screen_share_channel_desc">Ongoing screen capture for the meeting</string>
+    <string name="screen_share_notification_title">Sharing your screen</string>
+    <string name="screen_share_notification_text">Tap to stop sharing</string>
+    <string name="screen_share_permission_required">Screen capture permission is required</string>
+    <string name="screen_share_started">Screen sharing started</string>
+    <string name="screen_share_failed">Could not start screen sharing: %1$s</string>
+    <string name="screen_share_room_hint">Room to share into</string>
+    <string name="screen_share_token_hint">Stream token (optional)</string>
+    <string name="screen_share_server_hint">Server URL</string>
+    <string name="screen_share_configure">Configure sharing</string>
+    <string name="screen_share_save">Save</string>
 </resources>
