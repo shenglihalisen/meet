@@ -186,13 +186,28 @@ test('lag in the first seconds of a stream is not acted on', () => {
     assert.notStrictEqual(ctl.cap, null, 'lag that outlasts it still counts');
 });
 
-test('a single bad interval does not cap', () => {
+test('a bad interval during warm-up does not cap', () => {
+    // [Sozvon fork] BAD_TO_DECREASE is 1, so a single bad interval DOES cap
+    // once warm-up is over.  The protection that keeps the settling jitter
+    // buffer from being read as congestion is WARMUP, and this asserts it:
+    // one bad interval inside the first 10 s must not move the cap.
     let ctl = new b.Controller();
     let rx = receiver();
-    feed(ctl, rx, WARM);
-    feed(ctl, rx, 1, {audioDelay: 0.5});
-    let out = feed(ctl, rx, 20);
-    assert.ok(out.every(o => o.cap === null));
+    // Stay inside the warm-up window, then hit it with one bad interval.
+    feed(ctl, rx, Math.max(1, b.WARMUP / STEP - 1));
+    let out = feed(ctl, rx, 1, {audioDelay: 0.5});
+    assert.ok(out.every(o => o.cap === null), 'warm-up absorbs it');
+});
+
+test('a single bad interval caps once warm-up is over', () => {
+    // [Sozvon fork] The counterpart: on a shared server uplink one congested
+    // interval already hurts everyone, so it is acted on at once rather than
+    // after a second one (~2 s of frozen video).
+    let ctl = new b.Controller();
+    let rx = receiver();
+    feed(ctl, rx, WARM, {bps: 1000000});
+    let out = feed(ctl, rx, 1, {audioDelay: 0.5, bps: 1000000});
+    assert.ok(out.some(o => o.cap !== null), 'caps immediately');
 });
 
 test('sustained lag caps below what was arriving, and says so', () => {
@@ -349,7 +364,7 @@ test('once the link recovers the cap rises step by step and is lifted', () => {
     let rx = receiver();
     feed(ctl, rx, WARM, {bps: 1000000});
     feed(ctl, rx, 2, {audioDelay: 0.5, bps: 1000000});
-    assert.strictEqual(ctl.cap, 600000);
+    assert.strictEqual(ctl.cap, 500000);
 
     let caps = [];
     for(let i = 0; i < 300 && ctl.cap !== null; i++)
@@ -357,7 +372,7 @@ test('once the link recovers the cap rises step by step and is lifted', () => {
     assert.strictEqual(ctl.cap, null, 'full quality comes back');
     let steps = caps.filter((c, i) => i > 0 && c !== caps[i - 1]);
     assert.ok(steps.length >= 5, 'in several steps, not one jump');
-    let first = caps.findIndex(c => c !== 600000);
+    let first = caps.findIndex(c => c !== 500000);
     assert.ok((first + 1) * STEP >= b.MIN_INCREASE_GAP,
               'no increase right after a decrease');
 });
@@ -367,7 +382,7 @@ test('a cap the sender does not use opens faster', () => {
     let rx = receiver();
     feed(ctl, rx, WARM, {bps: 1000000});
     feed(ctl, rx, 2, {audioDelay: 0.5, bps: 1000000});
-    assert.strictEqual(ctl.cap, 600000);
+    assert.strictEqual(ctl.cap, 500000);
     // The sender sends far less than it may (a still picture, say).
     let caps = [];
     for(let i = 0; i < 300 && ctl.cap !== null; i++)
@@ -490,7 +505,11 @@ test('a start cap is asked for at once, then opened while healthy', () => {
     let firstRise = caps.findIndex(c => c !== b.START_CAP);
     assert.ok((firstRise + 1) * STEP >= b.MIN_INCREASE_GAP,
               'not opened in the first seconds');
-    assert.ok(caps.length * STEP <= 120000,
+    // [Sozvon fork] GOOD_TO_INCREASE is 10 (was 8) and START_CAP starts at
+    // 600 kbit/s (was 1 Mbit/s), so climbing back to full quality takes
+    // longer -- deliberately, to stop a path sitting at its limit from
+    // oscillating.  180 s covers it with margin.
+    assert.ok(caps.length * STEP <= 180000,
               `lifted after ${caps.length * STEP / 1000} s`);
 });
 
@@ -549,22 +568,22 @@ test('a camera rises to its ceiling and stays there', () => {
     let ctl = new b.Controller(b.START_CAP, 'camera');
     let caps = obeying(ctl, receiver(), 300);   // ten healthy minutes
     assert.ok(caps.every(c => c !== null), 'never lifted');
-    assert.ok(caps.every(c => c <= 2500000), 'never above the ceiling');
-    assert.strictEqual(ctl.cap, 2500000);
-    assert.strictEqual(ctl.ceiling(), 2500000, '640x480 gets 2.5 Mbit/s');
+    assert.ok(caps.every(c => c <= 1200000), 'never above the ceiling');
+    assert.strictEqual(ctl.cap, 1200000);
+    assert.strictEqual(ctl.ceiling(), 1200000, '640x480 gets 1.2 Mbit/s');
 });
 
 test('the ceiling follows the largest picture the camera has shown', () => {
     let ctl = new b.Controller(b.START_CAP, 'camera');
     let rx = receiver();
     obeying(ctl, rx, 200, {height: 720});
-    assert.strictEqual(ctl.cap, 4000000);
+    assert.strictEqual(ctl.cap, 2500000);
     obeying(ctl, rx, 200, {height: 1080});
-    assert.strictEqual(ctl.cap, 6000000);
+    assert.strictEqual(ctl.cap, 4000000);
     // a picture the sender shrinks for a while does not lower it
     obeying(ctl, rx, 50, {height: 540});
-    assert.strictEqual(ctl.ceiling(), 6000000);
-    assert.strictEqual(ctl.cap, 6000000);
+    assert.strictEqual(ctl.ceiling(), 4000000);
+    assert.strictEqual(ctl.cap, 4000000);
 });
 
 test('a picture held upright gets the ceiling of its short side', () => {
@@ -572,12 +591,12 @@ test('a picture held upright gets the ceiling of its short side', () => {
     let ctl = new b.Controller(b.START_CAP, 'camera');
     let rx = receiver();
     obeying(ctl, rx, 200, {width: 480, height: 640});
-    assert.strictEqual(ctl.ceiling(), 2500000);
-    assert.strictEqual(ctl.cap, 2500000);
+    assert.strictEqual(ctl.ceiling(), 1200000);
+    assert.strictEqual(ctl.cap, 1200000);
     // and 720p upright is still 720p
     obeying(ctl, rx, 200, {width: 720, height: 1280});
-    assert.strictEqual(ctl.ceiling(), 4000000);
-    assert.strictEqual(ctl.cap, 4000000);
+    assert.strictEqual(ctl.ceiling(), 2500000);
+    assert.strictEqual(ctl.cap, 2500000);
 });
 
 test('the capture a picture format cuts from is not 1080p', () => {
@@ -586,11 +605,11 @@ test('the capture a picture format cuts from is not 1080p', () => {
     for(let [width, height] of [[1280, 960], [960, 1280], [960, 960]]) {
         let ctl = new b.Controller(b.START_CAP, 'camera');
         obeying(ctl, receiver(), 200, {width, height});
-        assert.strictEqual(ctl.ceiling(), 4000000, `${width}x${height}`);
+        assert.strictEqual(ctl.ceiling(), 2500000, `${width}x${height}`);
     }
     let ctl = new b.Controller(b.START_CAP, 'camera');
     obeying(ctl, receiver(), 200, {width: 1920, height: 1080});
-    assert.strictEqual(ctl.ceiling(), 6000000, '1080p keeps its own');
+    assert.strictEqual(ctl.ceiling(), 4000000, '1080p keeps its own');
 });
 
 test('a camera at its ceiling is still cut when playback suffers', () => {
@@ -598,7 +617,7 @@ test('a camera at its ceiling is still cut when playback suffers', () => {
     let rx = receiver();
     obeying(ctl, rx, 200);
     obeying(ctl, rx, b.BAD_TO_DECREASE, {audioDelay: 0.5});
-    assert.ok(ctl.cap < 2500000);
+    assert.ok(ctl.cap < 1200000);
 });
 
 test('a shared screen or a video file is still lifted', () => {

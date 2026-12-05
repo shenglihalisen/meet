@@ -121,10 +121,15 @@
     // the audio every few minutes (2026-10-14).  A camera whose picture is
     // cut to a format (framing.js) captures 1280x960 instead: 720p with a
     // third more lines, still the 720p ceiling and not 1080p's.
+    // [Sozvon fork] Ceilings lowered for a 3-5 Mbit/s server uplink.  The
+    // upstream numbers (~2x what a picture needs) assume a fat server path;
+    // on a small VPS several cameras at those rates saturate the uplink and
+    // everyone degrades at once.  Roughly halved so 4-6 participants fit in
+    // the same budget; faces stay sharp at the default 640x480 capture.
     const CAMERA_CEILING = [
-        [540, 2500000],             // 640x480, the default capture
-        [960, 4000000],             // 720p, and 1280x960 and what is cut from it
-        [Infinity, 6000000],        // 1080p and above (the blackboard mode)
+        [540, 1200000],             // 640x480, the default capture
+        [960, 2500000],             // 720p, and 1280x960 and what is cut from it
+        [Infinity, 4000000],        // 1080p and above (the blackboard mode)
     ];
     // A phone's camera never sends more than this, whatever its picture:
     // the sender holds to it (galene.js withDeviceCeiling), since no
@@ -134,16 +139,28 @@
     // three times in an hour over home Wi-Fi, where its 2.5 Mbit/s hour
     // before lost none -- the uplink of 2026-10-14 again.
     const PHONE_CAMERA_CEILING = 2500000;
-    const START_CAP = 1000000;      // what a new stream is first asked for
-    const DECREASE = 0.6;           // new cap = DECREASE x what arrived
+    // [Sozvon fork] Start lower (600 kbit/s): a new stream on a narrow server
+    // uplink should not open at a rate the path cannot hold, or the first
+    // seconds of every call flood it and the jitter buffer breaks the audio.
+    const START_CAP = 600000;       // what a new stream is first asked for
+    // [Sozvon fork] Cut harder on congestion (0.5 instead of 0.6) so a
+    // saturated uplink is relieved in one step rather than two.
+    const DECREASE = 0.5;           // new cap = DECREASE x what arrived
     const INCREASE = 1.3;
     // When far less arrives than the cap allows, the cap is not what limits
     // the sender, so it can open faster.
     const INCREASE_UNUSED = 2;
     const UNUSED_BELOW = 0.7;
-    const BAD_TO_DECREASE = 2;      // consecutive bad intervals
-    const GOOD_TO_INCREASE = 8;     // consecutive good intervals
-    const MIN_DECREASE_GAP = 6000;  // ms between two decreases
+    // [Sozvon fork] React to the first bad interval (1 rather than 2): on a
+    // shared server uplink one congested interval already means every
+    // participant is suffering, so waiting for a second costs ~2s of frozen
+    // video.  Climb back more slowly (10 rather than 8) to avoid oscillating
+    // around the ceiling on a path that sits right at its limit.
+    const BAD_TO_DECREASE = 1;      // consecutive bad intervals
+    const GOOD_TO_INCREASE = 10;    // consecutive good intervals
+    // [Sozvon fork] Halve the gap between decreases so back-to-back relief
+    // is possible when the path drops sharply.
+    const MIN_DECREASE_GAP = 3000;  // ms between two decreases
     const MIN_INCREASE_GAP = 15000; // ms after any change before increasing
     // The first seconds of a stream are not evidence: the audio jitter
     // buffer settles after connecting, and on a busy machine it reads
