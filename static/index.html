@@ -47,22 +47,41 @@
                inputmode="numeric" maxlength="8" pattern="\d{8}"
                data-i18n-placeholder="home.roomPlaceholder" placeholder="8 位数字，例如：20260101"/>
 
-        <!-- [Sozvon fork] The speaker code travels with the visitor from
-             the front page to the room, so they type it once.  It is kept
-             in sessionStorage rather than the URL: a code in a URL ends up
-             in history and in whatever it is pasted into. -->
-        <label for="speakercode" data-i18n="home.speakerCode">授权码（可选）：</label>
-        <input id="speakercode" type="password" name="speakercode"
-               class="form-control form-control-inline" autocomplete="off"
-               maxlength="32" pattern="(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9]{4,32}"
-               data-i18n-placeholder="home.speakerCodeHint" placeholder="字母+数字组合，观众留空"/>
+        <!-- [Sozvon fork] Who you are is chosen here rather than inferred from
+             whether a code was typed.  Two buttons: a participant, who needs
+             the room's code, and a viewer, who does not.  The code field only
+             appears for a participant, so nobody has to reason about what
+             leaving it blank means. -->
+        <fieldset class="role-picker">
+          <legend data-i18n="home.roleLegend">以什么身份进入：</legend>
+          <div class="role-options">
+            <label class="role-option">
+              <input type="radio" name="role" value="speaker" checked/>
+              <span class="role-title" data-i18n="home.roleSpeaker">对话者 / 主持人</span>
+              <span class="role-note" data-i18n="home.roleSpeakerNote">可以发言、共享屏幕</span>
+            </label>
+            <label class="role-option">
+              <input type="radio" name="role" value="viewer"/>
+              <span class="role-title" data-i18n="home.roleViewer">观众</span>
+              <span class="role-note" data-i18n="home.roleViewerNote">只能观看和收听</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div id="speakercode-field">
+          <label for="speakercode" data-i18n="home.speakerCode">授权码：</label>
+          <input id="speakercode" type="password" name="speakercode"
+                 class="form-control form-control-inline" autocomplete="off"
+                 maxlength="32" pattern="(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9]{4,32}"
+                 data-i18n-placeholder="home.speakerCodeHint" placeholder="字母+数字组合，例如 meet2026"/>
+        </div>
 
         <input id='submitbutton' type="submit" value="Join" class="btn btn-blue btn-large" data-i18n-value="home.join"/><br/>
       </form>
 
       <p id="errormessage"></p>
 
-      <p class="audience-note" data-i18n="home.audienceNote">不填授权码也可以进入——你将以观众身份观看，可以听，不能发言。</p>
+      <p class="audience-note" id="role-hint" data-i18n="home.roleHint">对话者需要房间的授权码；观众可以直接进入。</p>
   
       <div id="public-groups" class="groups">
         <h2 data-i18n="home.publicGroups">Public groups</h2>

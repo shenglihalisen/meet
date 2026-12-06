@@ -40,6 +40,40 @@
         });
 })();
 
+// [Sozvon fork] The role decides what the form asks for.  A participant
+// needs the room's code; a viewer does not, and showing an empty code field
+// to a viewer only invites the question of what leaving it blank means.
+function selectedRole() {
+    const checked = document.querySelector('input[name="role"]:checked');
+    return checked ? checked.value : 'speaker';
+}
+
+function applyRole() {
+    const field = document.getElementById('speakercode-field');
+    const hint = document.getElementById('role-hint');
+    if(!field)
+        return;
+    const viewer = selectedRole() === 'viewer';
+    field.hidden = viewer;
+    if(viewer) {
+        const code = document.getElementById('speakercode');
+        if(code)
+            code.value = '';
+    } else {
+        const code = document.getElementById('speakercode');
+        if(code)
+            code.focus();
+    }
+    if(hint)
+        hint.textContent = viewer
+            ? '你将以观众身份进入：可以看和听，不能发言。'
+            : '对话者需要房间的授权码，可以向房间里的所有人发言。';
+}
+
+for(const radio of document.querySelectorAll('input[name="role"]'))
+    radio.addEventListener('change', applyRole);
+applyRole();
+
 document.getElementById('groupform').onsubmit = async function(e) {    e.preventDefault();
     clearError();
     let groupinput = document.getElementById('group')
@@ -58,6 +92,11 @@ document.getElementById('groupform').onsubmit = async function(e) {    e.prevent
         return;
     }
     let code = codeinput ? codeinput.value.trim() : '';
+    const role = selectedRole();
+    if(role === 'speaker' && code === '') {
+        displayError('对话者需要授权码。没有授权码请改选「观众」。');
+        return;
+    }
     if(code !== '' && !/^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9]{4,32}$/.test(code)) {
         displayError('授权码只能是字母和数字的组合，长度 4–32 位。');
         return;

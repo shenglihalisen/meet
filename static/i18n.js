@@ -14,9 +14,16 @@
     const translations = {
         en: {
             'home.roomPlaceholder': '8 digits, e.g. 20260101',
-            'home.speakerCode': 'Speaker code (optional):',
-            'home.speakerCodeHint': 'Letters and digits, e.g. meet2026; observers leave it empty',
+            'home.speakerCode': 'Room code:',
+            'home.speakerCodeHint': 'Letters and digits, e.g. meet2026',
             'home.audienceNote': 'You may join without a code — you will watch and listen, but not speak.',
+            // [Sozvon fork] Choosing a role up front.
+            'home.roleLegend': 'Join as:',
+            'home.roleSpeaker': 'Participant / host',
+            'home.roleSpeakerNote': 'Can speak and share a screen',
+            'home.roleViewer': 'Viewer',
+            'home.roleViewerNote': 'Can watch and listen only',
+            'home.roleHint': 'A participant needs the room code; a viewer can join directly.',
             // Login / join
             'login.lobbyNote': 'This is a private room. Enter your name below and the host will let you in.',
             'login.username': 'Username',
@@ -336,9 +343,16 @@
         },
         zh: {
             'home.roomPlaceholder': '8 位数字，例如：20260101',
-            'home.speakerCode': '授权码（可选）：',
-            'home.speakerCodeHint': '字母+数字组合，例如 meet2026；观众留空',
+            'home.speakerCode': '授权码：',
+            'home.speakerCodeHint': '字母+数字组合，例如 meet2026',
             'home.audienceNote': '不填授权码也可以进入——你将以观众身份观看，可以听，不能发言。',
+            // [Sozvon fork] Choosing a role up front.
+            'home.roleLegend': '以什么身份进入：',
+            'home.roleSpeaker': '对话者 / 主持人',
+            'home.roleSpeakerNote': '可以发言、共享屏幕',
+            'home.roleViewer': '观众',
+            'home.roleViewerNote': '只能观看和收听',
+            'home.roleHint': '对话者需要房间的授权码；观众可以直接进入。',
             'login.lobbyNote': '这是一个私密房间。在下方输入你的名字，主持人会让你进入。',
             'login.username': '用户名',
             'login.password': '密码',

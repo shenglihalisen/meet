@@ -111,6 +111,76 @@ label {
 #groupform input[type="submit"] {
     margin-top: 0.8rem;
 }
+
+/* [Sozvon fork] Choosing a role up front: two wide buttons rather than a
+   hint that leaving a field blank changes what you can do. */
+.role-picker {
+    border: none;
+    margin: 0.9rem 0 0;
+    padding: 0;
+}
+
+.role-picker legend {
+    color: var(--text-2);
+    font-size: var(--fs-small, 0.875rem);
+    padding: 0;
+    margin-bottom: 0.45rem;
+}
+
+.role-options {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.role-option {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.6rem 0.7rem;
+    border: 1px solid var(--divider);
+    border-radius: var(--radius-sm);
+    background: var(--surface-3);
+    cursor: pointer;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.role-option:hover {
+    border-color: var(--accent);
+}
+
+.role-option:has(input:checked) {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+.role-option input {
+    /* The button itself shows the choice; the dot would only add noise. */
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.role-title {
+    color: var(--text);
+    font-size: var(--fs-base);
+    font-weight: 600;
+}
+
+.role-note {
+    color: var(--text-2);
+    font-size: var(--fs-small, 0.8125rem);
+    line-height: 1.35;
+}
+
+/* Hidden while a viewer is selected: a viewer has no code to give. */
+#speakercode-field[hidden] {
+    display: none;
+}
+
+#speakercode-field {
+    margin-top: 0.4rem;
+}
 .audience-note {
     max-width: 24rem;
     margin: 0 auto 1rem;
