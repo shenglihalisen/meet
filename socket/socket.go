@@ -17,6 +17,11 @@ import (
 
 var ErrClosed = errors.New("socket is closed")
 
+// ErrTimeout means the read deadline passed before a frame arrived.  It is
+// what a websocket reports for the same situation, so the session loop treats
+// both transports alike.
+var ErrTimeout = errors.New("read deadline exceeded")
+
 // Type MessageType mirrors the two websocket frame kinds the protocol uses.
 type MessageType int
 

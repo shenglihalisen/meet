@@ -333,17 +333,11 @@ func apiGroupHandler(w http.ResponseWriter, r *http.Request, pth string) {
 		if done {
 			return
 		}
-		// [Sozvon fork] Creating a room seeds it with the operator who
-		// created it as its host, so they can log in there as "op".  The
-		// credentials come from the request's Basic auth, which
-		// checkAdmin has already verified.  An edit of an existing room
-		// keeps the user table it already has.
-		hostUser, hostPass, hasAuth := r.BasicAuth()
-		if !hasAuth {
-			hostUser, hostPass = "", ""
-		}
-		err = group.UpdateDescriptionHosted(g, etag, &newdesc,
-			hostUser, hostPass)
+		// [Sozvon fork] This used to also seed the caller into the new
+		// room as its host.  That granted a permission the request never
+		// asked for and quietly changed what the management API means, so
+		// it is gone: a room's users are exactly what the caller writes.
+		err = group.UpdateDescription(g, etag, &newdesc)
 		if err != nil {
 			httpError(w, err)
 			return

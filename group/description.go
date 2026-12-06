@@ -452,76 +452,6 @@ func makeETag(fileSize int64, modTime time.Time) string {
 	return fmt.Sprintf("\"%v-%v\"", fileSize, modTime.UnixNano())
 }
 
-// UpdateDescriptionHosted is UpdateDescription for a room being created by
-// an operator: it seeds the room's user table with that operator as "op",
-// so the host can log into the room they just made.  A client may never
-// send a user table (`UpdateDescription` refuses one), which is why this is
-// a separate entry point used only by the server. (Sozvon)
-func UpdateDescriptionHosted(name, etag string, desc *Description,
-	host, hostPassword string) error {
-	if desc.Users != nil || desc.WildcardUser != nil || desc.AuthKeys != nil {
-		return errors.New("description is not sanitised")
-	}
-
-	// [Sozvon fork] Rooms are created with an eight-digit number, and a
-	// speaker code must mix letters and digits.  Checked here rather than
-	// in the HTTP handler so every caller is covered.  Only a creation is
-	// checked: an existing room is edited in place, and the rooms that
-	// predate this rule keep working.
-	if etag == "" {
-		if !validRoomNumber(name) {
-			return ErrBadRoomNumber
-		}
-		if desc.SpeakerCode.Type != "" {
-			key := desc.SpeakerCode.Key
-			if key == nil || !validSpeakerCode(*key) {
-				return ErrBadSpeakerCode
-			}
-		}
-	}
-
-	groups.mu.Lock()
-	defer groups.mu.Unlock()
-
-	oldetag := ""
-	var filename string
-	old, err := readDescription(name, false)
-	if err == nil {
-		oldetag = makeETag(old.fileSize, old.modTime)
-		filename = old.FileName
-	} else if errors.Is(err, os.ErrNotExist) {
-		old = nil
-		filename = filepath.Join(
-			Directory, path.Clean("/"+name)+".json",
-		)
-	} else {
-		return err
-	}
-
-	if oldetag != etag {
-		return ErrTagMismatch
-	}
-
-	newdesc := *desc
-	if old != nil {
-		// An existing room keeps its user table: the host's own password
-		// lives there and must survive an edit that does not mention it.
-		newdesc.Users = old.Users
-		newdesc.WildcardUser = old.WildcardUser
-		newdesc.AuthKeys = old.AuthKeys
-	} else if host != "" {
-		key := hostPassword
-		newdesc.Users = map[string]UserDescription{
-			host: {
-				Password:    Password{Type: "plain", Key: &key},
-				Permissions: Permissions{name: "op"},
-			},
-		}
-	}
-
-	return rewriteDescriptionFile(filename, &newdesc)
-}
-
 // DeleteDescription deletes a description (and therefore persistently
 // deletes a group) but only if it matches a given ETag.
 func DeleteDescription(name, etag string) error {
@@ -543,6 +473,17 @@ func DeleteDescription(name, etag string) error {
 func UpdateDescription(name, etag string, desc *Description) error {
 	if desc.Users != nil || desc.WildcardUser != nil || desc.AuthKeys != nil {
 		return errors.New("description is not sanitised")
+	}
+
+	// [Sozvon fork] A speaker code must mix letters and digits.  Checked on
+	// creation only, so rooms written before the rule keep working.  The
+	// room's name is not constrained here: the management API is general,
+	// and the eight-digit form is a rule of the front page, not of storage.
+	if etag == "" && desc.SpeakerCode.Type != "" {
+		key := desc.SpeakerCode.Key
+		if key == nil || !validSpeakerCode(*key) {
+			return ErrBadSpeakerCode
+		}
 	}
 
 	groups.mu.Lock()

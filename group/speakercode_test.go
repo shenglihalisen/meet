@@ -260,18 +260,20 @@ func TestValidSpeakerCode(t *testing.T) {
 }
 
 func TestCreationRefusesBadCodes(t *testing.T) {
-	// The validator lives in UpdateDescriptionHosted, which needs a writable
-	// group directory; these cases fail before touching the disk.
+	// The validator lives in UpdateDescription, which needs a writable group
+	// directory; the bad code is refused before touching the disk.
 	var d Description
 	d.SpeakerCode = Password{Type: "plain", Key: strptr("123456")}
-	if err := UpdateDescriptionHosted("20260101", "", &d, "h", "p");
-		err != ErrBadSpeakerCode {
+	if err := UpdateDescription("20260101", "", &d); err != ErrBadSpeakerCode {
 		t.Errorf("digits-only code: got %v, want ErrBadSpeakerCode", err)
 	}
-	d.SpeakerCode = Password{}
-	if err := UpdateDescriptionHosted("meeting1", "", &d, "h", "p");
-		err != ErrBadRoomNumber {
-		t.Errorf("letter room: got %v, want ErrBadRoomNumber", err)
+
+	// A room's name is not constrained: the eight-digit form belongs to the
+	// front page, and the management API stays general.
+	d.SpeakerCode = Password{Type: "plain", Key: strptr("meet2026")}
+	err := UpdateDescription("meeting1", "", &d)
+	if err != nil && (err == ErrBadRoomNumber || err == ErrBadSpeakerCode) {
+		t.Errorf("well-formed code with a lettered name: got %v", err)
 	}
 }
 

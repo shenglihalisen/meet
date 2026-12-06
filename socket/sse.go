@@ -31,6 +31,12 @@ type SSE struct {
 
 	readLimit int64
 	remote    string
+
+	// deadline is what the session asked to be woken at; the read below
+	// honours it, so a peer that opens the stream and then says nothing is
+	// dropped the way a silent websocket is.
+	deadlineMu sync.Mutex
+	deadline   time.Time
 }
 
 // NewSSE wraps an event-stream response.  The caller has already written the
@@ -53,6 +59,13 @@ func (s *SSE) Deliver(data []byte) bool {
 	if int64(len(data)) > s.readLimit {
 		return false
 	}
+	// Close closes the channel this is about to send on; without the lock a
+	// POST racing the end of a stream would panic in the HTTP handler.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return false
+	}
 	select {
 	case s.incoming <- data:
 		return true
@@ -62,11 +75,30 @@ func (s *SSE) Deliver(data []byte) bool {
 }
 
 func (s *SSE) ReadMessage() (MessageType, []byte, error) {
-	data, ok := <-s.incoming
-	if !ok {
-		return 0, nil, ErrClosed
+	s.deadlineMu.Lock()
+	d := s.deadline
+	s.deadlineMu.Unlock()
+
+	var timeout <-chan time.Time
+	if !d.IsZero() {
+		left := time.Until(d)
+		if left <= 0 {
+			return 0, nil, ErrTimeout
+		}
+		t := time.NewTimer(left)
+		defer t.Stop()
+		timeout = t.C
 	}
-	return TextMessage, data, nil
+
+	select {
+	case data, ok := <-s.incoming:
+		if !ok {
+			return 0, nil, ErrClosed
+		}
+		return TextMessage, data, nil
+	case <-timeout:
+		return 0, nil, ErrTimeout
+	}
 }
 
 func (s *SSE) ReadJSON(v any) error {
@@ -130,8 +162,9 @@ func (s *SSE) WriteJSON(v any) error {
 }
 
 func (s *SSE) SetReadDeadline(t time.Time) error {
-	// The deadline is honoured by the session loop, not here: a queued frame
-	// arrives when it arrives, and the loop decides when to give up.
+	s.deadlineMu.Lock()
+	s.deadline = t
+	s.deadlineMu.Unlock()
 	return nil
 }
 

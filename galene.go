@@ -51,6 +51,7 @@ func buildVersion() string {
 func main() {
 	var cpuprofile, memprofile, mutexprofile, httpAddr string
 	var udpRange, trustedProxies string
+	var bindStreamAddress bool
 	var showVersion bool
 
 	flag.StringVar(&httpAddr, "http", ":8443", "web server `address`")
@@ -86,6 +87,9 @@ func main() {
 	flag.StringVar(&turnserver.TLSAddress, "turn-tls", "",
 		"offer TURN over TLS at `hostname`[:port], "+
 			"using the web server's certificate (default port 5349)")
+	flag.BoolVar(&bindStreamAddress, "sse-bind-address", false,
+		"accept an event-stream POST only from the address that opened it "+
+			"(turn on when clients are seen by their real addresses)")
 	flag.StringVar(&trustedProxies, "trusted-proxy", "",
 		"comma-separated `addresses` or CIDR prefixes of reverse "+
 			"proxies whose X-Forwarded-For header is trusted")
@@ -96,6 +100,7 @@ func main() {
 		"print the version and exit")
 	flag.Parse()
 
+	webserver.SetBindStreamToAddress(bindStreamAddress)
 	if err := webserver.SetTrustedProxies(trustedProxies); err != nil {
 		log.Fatalf("trusted-proxy: %v", err)
 	}

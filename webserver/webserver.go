@@ -2,6 +2,7 @@ package webserver
 
 import (
 	"sync"
+	"sync/atomic"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path"
@@ -857,6 +859,12 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 // it: GET holds the stream open, POST delivers frames into it.
 var sseStreams sync.Map // token -> *socket.SSE
 
+// maxSSEStreams bounds concurrent streams.  Each one holds a goroutine and a
+// connection, and opening one needs no credentials, so without a cap a
+// stranger could exhaust the server by asking for streams and never speaking.
+const maxSSEStreams = 200
+var sseStreamCount atomic.Int64
+
 func sseStreamHandler(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -879,11 +887,25 @@ func sseStreamHandler(w http.ResponseWriter, r *http.Request) {
 	if addr != nil {
 		remote = addr.String()
 	}
+	if sseStreamCount.Add(1) > maxSSEStreams {
+		sseStreamCount.Add(-1)
+		http.Error(w, "too many streams", http.StatusServiceUnavailable)
+		return
+	}
+	defer sseStreamCount.Add(-1)
+
 	s := socket.NewSSE(w, flusher.Flush, remote)
 	// Publish before the first byte goes out: the client posts its handshake
 	// the moment it sees the stream open, and a POST that arrives before the
 	// map holds the token is answered 404 and its frame is lost.
-	sseStreams.Store(token, s)
+	//
+	// LoadOrStore, not Store: overwriting would let a second request take over
+	// a live stream by name, and the first client's frames (its name, its
+	// password, its chat) would then be delivered to whoever asked second.
+	if _, inUse := sseStreams.LoadOrStore(token, s); inUse {
+		http.Error(w, "token in use", http.StatusConflict)
+		return
+	}
 	defer sseStreams.Delete(token)
 
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -925,6 +947,37 @@ func sseStreamHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// bindStreamToAddress makes a POST acceptable only from the address that
+// opened the stream.  Off by default: behind a proxy whose egress addresses
+// vary between requests (or which hides the client entirely) the addresses
+// disagree for honest traffic, and refusing it would break every session.
+// A deployment that sees its clients' real addresses can turn it on.
+var bindStreamToAddress bool
+
+// SetBindStreamToAddress enables the check above.
+func SetBindStreamToAddress(on bool) {
+	bindStreamToAddress = on
+}
+
+// sameClient reports whether the request comes from the address that opened
+// the stream.  When either address cannot be established the check passes:
+// a deployment that cannot see client addresses must keep working, and the
+// token alone is still 192 random bits.
+func sameClient(streamRemote string, r *http.Request) bool {
+	if !bindStreamToAddress || streamRemote == "" {
+		return true
+	}
+	a, err := netip.ParseAddrPort(streamRemote)
+	if err != nil {
+		return true
+	}
+	b, err := netip.ParseAddrPort(remoteAddr(r))
+	if err != nil {
+		return true
+	}
+	return a.Addr().Unmap() == b.Addr().Unmap()
+}
+
 func sseSendHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
@@ -943,6 +996,14 @@ func sseSendHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s := v.(*socket.SSE)
+
+	// A token names a stream, and a stream belongs to one client.  Checking
+	// the address keeps a token that leaked (it travels in a URL, so it can
+	// reach a log) from being used to post into somebody else's session.
+	if !sameClient(s.RemoteAddr(), r) {
+		http.Error(w, "wrong client", http.StatusForbidden)
+		return
+	}
 
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
