@@ -73,18 +73,28 @@ label {
 .brand-lg .brand-mark { width: 15px; height: 40px; }
 .brand-lg .brand-word { font-size: var(--fs-xl); --brand-tracking: 0.3em; }
 
+/* [Sozvon fork] The form carries two labelled fields now (room number and
+   speaker code), so it stacks: a label and its input on one row each, with
+   the submit button on its own.  The old single-row flex layout squeezed
+   all five elements onto one line. */
 #groupform {
     display: flex;
-    flex-wrap: wrap;
-    gap: 0.6rem;
-    align-items: center;
-    justify-content: center;
-    margin-bottom: 1rem;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.35rem;
+    width: 100%;
+    max-width: 24rem;
+    margin: 0 auto 1rem;
+    text-align: left;
 }
-#groupform label { color: var(--text-2); }
-#group {
-    flex: 1 1 14rem;
-    min-width: 12rem;
+#groupform label {
+    color: var(--text-2);
+    font-size: var(--fs-small, 0.875rem);
+    margin-top: 0.4rem;
+}
+#groupform input[type="text"],
+#groupform input[type="password"] {
+    width: 100%;
     color: var(--text);
     background: var(--surface-3);
     border: 1px solid var(--divider);
@@ -92,10 +102,22 @@ label {
     padding: 0.55rem 0.8rem;
     font-size: var(--fs-base);
 }
-#group:focus {
+#groupform input[type="text"]:focus,
+#groupform input[type="password"]:focus {
     outline: none;
     border-color: var(--accent);
     box-shadow: 0 0 0 3px var(--focus-ring);
+}
+#groupform input[type="submit"] {
+    margin-top: 0.8rem;
+}
+.audience-note {
+    max-width: 24rem;
+    margin: 0 auto 1rem;
+    color: var(--text-2);
+    font-size: var(--fs-small, 0.8125rem);
+    line-height: 1.5;
+    text-align: center;
 }
 
 .groups h2 {
