@@ -12588,6 +12588,117 @@ async function probeAPK() {
     setVisibility('apk-link', true);
 }
 
+// [Sozvon fork] Daily meetings: show a waiting card before the window opens
+// and a loud "join now" dialog the moment it does.  The server remains the
+// authority -- a guest who finds some other way to press the button is still
+// refused until the start time; only an operator can enter early.
+let scheduleTimer = null;
+
+function setupScheduleNotice() {
+    const notice = document.getElementById('schedule-notice');
+    const fields = document.getElementById('normal-login-fields');
+    const text = document.getElementById('schedule-text');
+    const countdown = document.getElementById('schedule-countdown');
+    const hostBtn = document.getElementById('schedule-host-btn');
+    const modal = document.getElementById('schedule-modal');
+    const enterBtn = document.getElementById('schedule-enter-btn');
+    if(!notice || !groupStatus.dailyStart || !groupStatus.dailyEnd)
+        return;
+    if(scheduleTimer)
+        clearInterval(scheduleTimer);
+
+    const startMs = Date.parse(groupStatus.dailyStart);
+    const endMs = Date.parse(groupStatus.dailyEnd);
+    if(!Number.isFinite(startMs) || !Number.isFinite(endMs))
+        return;
+
+    const name = groupStatus.name || 'room';
+    const waitingKey = 'sozvon-waiting-' + name;
+    let wasWaiting = false;
+    try {
+        wasWaiting = sessionStorage.getItem(waitingKey) === '1';
+    } catch(e) { /* storage disabled */ }
+    let hostRevealed = false;
+
+    const pad = n => String(n).padStart(2, '0');
+    const remaining = ms => {
+        const total = Math.max(0, Math.floor(ms / 1000));
+        const h = Math.floor(total / 3600);
+        const m = Math.floor(total % 3600 / 60);
+        const s = total % 60;
+        return h ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+    };
+    const local = ms => new Date(ms).toLocaleTimeString(
+        [], {hour: '2-digit', minute: '2-digit'});
+
+    function tick() {
+        const now = Date.now();
+        if(now >= endMs) {
+            notice.classList.remove('invisible');
+            text.textContent = Sozvon.i18n.t('login.meetingEnded');
+            countdown.textContent = '';
+            modal.classList.add('invisible');
+            clearInterval(scheduleTimer);
+            return;
+        }
+        if(now < startMs) {
+            notice.classList.remove('invisible');
+            text.textContent = Sozvon.i18n.t('login.startsAt',
+                                              {time: local(startMs)});
+            countdown.textContent = Sozvon.i18n.t('login.countdown',
+                                                  {time: remaining(startMs - now)});
+            if(fields && !hostRevealed)
+                fields.classList.add('invisible');
+            const connectBox = document.getElementById('connect-container');
+            if(connectBox && !hostRevealed)
+                connectBox.classList.add('invisible');
+            try { sessionStorage.setItem(waitingKey, '1'); } catch(e) {}
+            return;
+        }
+
+        // The window is open.  Clear the waiting state and, if this page was
+        // left open beforehand, make the start impossible to miss.
+        notice.classList.add('invisible');
+        if(fields)
+            fields.classList.remove('invisible');
+        const connectBox = document.getElementById('connect-container');
+        if(connectBox)
+            connectBox.classList.remove('invisible');
+        clearInterval(scheduleTimer);
+        try {
+            wasWaiting = wasWaiting || sessionStorage.getItem(waitingKey) === '1';
+            sessionStorage.removeItem(waitingKey);
+        } catch(e) {}
+        if(wasWaiting && modal)
+            modal.classList.remove('invisible');
+    }
+
+    if(hostBtn)
+        hostBtn.onclick = () => {
+            hostRevealed = true;
+            notice.classList.add('invisible');
+            if(fields)
+                fields.classList.remove('invisible');
+            const connectBox = document.getElementById('connect-container');
+            if(connectBox)
+                connectBox.classList.remove('invisible');
+            const u = document.getElementById('username');
+            if(u)
+                u.focus();
+        };
+    if(enterBtn)
+        enterBtn.onclick = () => {
+            if(modal)
+                modal.classList.add('invisible');
+            const u = document.getElementById('username');
+            if(u)
+                u.focus();
+        };
+
+    tick();
+    scheduleTimer = setInterval(tick, 1000);
+}
+
 async function start() {
     probeAPK();
     setupAppSettings();
@@ -12608,6 +12719,7 @@ async function start() {
             if(remember)
                 remember.classList.add('invisible');
         }
+        setupScheduleNotice();
     } catch(e) {
         console.error(e);
         displayWarning(Sozvon.i18n.t('toast.fetchStatus', {error: e}));

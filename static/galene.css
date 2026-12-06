@@ -5047,3 +5047,40 @@ body:not(.nav-hidden) .peer-remote .conn-quality {
     text-shadow: none;
     vertical-align: middle;
 }
+
+/* [Sozvon fork] A daily meeting that has not started yet.  The notice sits
+   above the join form; the modal is deliberately loud when the time comes,
+   because the whole point is to catch somebody who left the page open. */
+.schedule-notice {
+    margin: 0 0 16px 0;
+    padding: 12px 14px;
+    border: 1px solid var(--border, #444);
+    border-radius: 8px;
+    background: var(--panel, rgba(0, 0, 0, .15));
+    text-align: center;
+}
+.schedule-countdown {
+    margin: 4px 0 10px 0;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+.schedule-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: grid;
+    place-items: center;
+    background: rgba(0, 0, 0, .65);
+}
+.schedule-modal-card {
+    max-width: 420px;
+    padding: 28px 32px;
+    border-radius: 12px;
+    background: var(--panel, #1c2333);
+    color: var(--text, #fff);
+    text-align: center;
+    box-shadow: 0 18px 60px rgba(0, 0, 0, .5);
+}
+.schedule-modal-card h2 { margin: 0 0 20px 0; font-size: 1.25rem; color: #fff; }
+/* display:grid above would otherwise beat the generic .invisible rule. */
+.schedule-modal.invisible { display: none; }

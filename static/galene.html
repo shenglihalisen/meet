@@ -257,6 +257,12 @@
                         <a href="#" id="rejoin-other-link" data-i18n="login.rejoinOther">Log in with different credentials</a>
                       </p>
                     </div>
+                    <div id="schedule-notice" class="schedule-notice invisible" role="status">
+                      <p id="schedule-text" class="lobby-note"></p>
+                      <p id="schedule-countdown" class="schedule-countdown"></p>
+                      <button type="button" id="schedule-host-btn" class="btn btn-default"
+                              data-i18n="login.hostEnter">Enter as host</button>
+                    </div>
                     <div id="normal-login-fields">
                     <p id="lobby-note" class="lobby-note invisible" data-i18n="login.lobbyNote">
                       This is a private room. Enter your name below and the
@@ -899,5 +905,12 @@
     <script src="/framing.js" defer></script>
     <script src="/filter.js" defer></script>
     <script src="/galene.js" defer></script>
+    <div id="schedule-modal" class="schedule-modal invisible" role="alertdialog" aria-modal="true">
+      <div class="schedule-modal-card">
+        <h2 data-i18n="login.meetingStarted">The meeting has started — join now</h2>
+        <button type="button" id="schedule-enter-btn" class="btn btn-blue"
+                data-i18n="login.enterNow">Join the meeting</button>
+      </div>
+    </div>
   </body>
 </html>

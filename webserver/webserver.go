@@ -275,7 +275,8 @@ func httpError(w http.ResponseWriter, err error) {
 	// [Sozvon fork] The two room codes have fixed shapes; a host who gets
 	// one wrong should be told what the shape is, not shown a 500.
 	if errors.Is(err, group.ErrBadRoomNumber) ||
-		errors.Is(err, group.ErrBadSpeakerCode) {
+		errors.Is(err, group.ErrBadSpeakerCode) ||
+		errors.Is(err, group.ErrBadDailyTime) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}

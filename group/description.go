@@ -29,6 +29,7 @@ var ErrUnknownPermission = errors.New("unknown permission")
 var (
 	ErrBadRoomNumber  = errors.New("room number must be exactly 8 digits")
 	ErrBadSpeakerCode = errors.New("speaker code must mix letters and digits, 4 to 32 characters")
+	ErrBadDailyTime   = errors.New("daily meeting times must be HH:MM, with an end after the start")
 )
 
 // validRoomNumber reports whether name is a room number as the host page
@@ -244,6 +245,15 @@ type Description struct {
 
 	// Time before which joining is not allowed
 	NotBefore *time.Time `json:"not-before,omitempty"`
+
+	// [Sozvon fork] A repeating daily meeting window.  Guests may join
+	// only inside it; operators (op) may always enter to prepare.
+	DailySchedule *DailySchedule `json:"daily-schedule,omitempty"`
+
+	// Minutes east of UTC, taken from the host's browser when the room was
+	// created.  A daily "09:00" means 09:00 where the host sits, whatever
+	// timezone the server machine happens to run in.
+	DailyTZ *int `json:"daily-tz,omitempty"`
 
 	// Whether recording is allowed.
 	AllowRecording bool `json:"allow-recording,omitempty"`
@@ -498,6 +508,9 @@ func UpdateDescription(name, etag string, desc *Description) error {
 func CreateOpenRoom(name string, desc *Description, host string) error {
 	if !validRoomNumber(name) {
 		return ErrBadRoomNumber
+	}
+	if desc.DailySchedule != nil && !desc.DailySchedule.Valid() {
+		return ErrBadDailyTime
 	}
 	d := *desc
 	d.WildcardUser = &UserDescription{

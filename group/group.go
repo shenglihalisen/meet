@@ -1002,8 +1002,13 @@ func AddClient(group string, c Client, creds ClientCredentials) (*Group, error) 
 			} else if g.locked != nil {
 				return nil, lockedError(g.locked)
 			}
-			if g.description.NotBefore != nil ||
-				g.description.Expires != nil {
+			// [Sozvon fork] A host may always enter to set up, rehearse or
+			// close the meeting.  The time gates below are for everyone
+			// else, including visitors who would otherwise be admitted by
+			// the wildcard user.
+			isOp := slices.Contains(perms, "op")
+			if !isOp && (g.description.NotBefore != nil ||
+				g.description.Expires != nil) {
 				now := time.Now()
 				if g.description.NotBefore != nil &&
 					g.description.NotBefore.After(now) {
@@ -1016,6 +1021,11 @@ func AddClient(group string, c Client, creds ClientCredentials) (*Group, error) 
 					return nil, UserError(
 						"this group is closed",
 					)
+				}
+			}
+			if !isOp && g.description.DailySchedule != nil {
+				if err := dailyRefusal(g.description, time.Now()); err != nil {
+					return nil, err
 				}
 			}
 			if g.description.Autokick {
@@ -1550,6 +1560,12 @@ type Status struct {
 	// [Sozvon fork] True when the room admits any visitor as a full
 	// participant, so the client can skip asking for a password nobody has.
 	OpenAccess        bool   `json:"openAccess,omitempty"`
+	// [Sozvon fork] The current or next daily meeting window, as absolute
+	// times so the browser does not have to guess the server's timezone.
+	// Absent when the room has no daily schedule.
+	DailyStart        string `json:"dailyStart,omitempty"`
+	DailyEnd          string `json:"dailyEnd,omitempty"`
+	MeetingOpen       *bool  `json:"meetingOpen,omitempty"`
 	DisplayName       string `json:"displayName,omitempty"`
 	Description       string `json:"description,omitempty"`
 	AuthServer        string `json:"authServer,omitempty"`
@@ -1621,6 +1637,13 @@ func (g *Group) Status(authentified bool, base *url.URL) Status {
 		RequireE2EE:       desc.E2EE && desc.RequireE2EE,
 		OperatorRoom:      desc.OperatorRoom,
 		OperatorRoomChild: desc.isOperatorRoomChild,
+	}
+
+	if desc.DailySchedule != nil {
+		start, end, _, open := meetingWindow(desc, time.Now())
+		d.DailyStart = start.Format(time.RFC3339)
+		d.DailyEnd = end.Format(time.RFC3339)
+		d.MeetingOpen = &open
 	}
 
 	if authentified || desc.Public {
