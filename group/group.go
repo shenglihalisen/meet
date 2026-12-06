@@ -1299,6 +1299,23 @@ type Configuration struct {
 	Admin []ClientPattern `json:"admin,omitempty"`
 }
 
+// openAccess reports whether any visitor is a full participant, which is
+// what a room whose wildcard user holds "present" gives.  The client uses it
+// to skip asking for a password nobody has. (Sozvon)
+func openAccess(desc *Description) bool {
+	if desc == nil || desc.WildcardUser == nil {
+		return false
+	}
+	// A permissions value set from a name keeps that name, not the expanded
+	// list; Permissions resolves it.
+	for _, p := range desc.WildcardUser.Permissions.Permissions(nil) {
+		if p == "present" || p == "op" {
+			return true
+		}
+	}
+	return false
+}
+
 // signallingTransport reports the transport clients should use for
 // signalling, as configured.  Reading the configuration on every status
 // request keeps a change on disk effective without a restart, which matches
@@ -1530,6 +1547,9 @@ type Status struct {
 	// carrying an Origin or User-Agent header, empty for the default
 	// websocket.  Set by the server's configuration.
 	Transport         string `json:"transport,omitempty"`
+	// [Sozvon fork] True when the room admits any visitor as a full
+	// participant, so the client can skip asking for a password nobody has.
+	OpenAccess        bool   `json:"openAccess,omitempty"`
 	DisplayName       string `json:"displayName,omitempty"`
 	Description       string `json:"description,omitempty"`
 	AuthServer        string `json:"authServer,omitempty"`
@@ -1591,6 +1611,7 @@ func (g *Group) Status(authentified bool, base *url.URL) Status {
 		Location:          location,
 		Endpoint:          endpoint,
 		Transport:         signallingTransport(),
+		OpenAccess:        openAccess(desc),
 		DisplayName:       desc.DisplayName,
 		AuthServer:        desc.AuthServer,
 		AuthPortal:        desc.AuthPortal,

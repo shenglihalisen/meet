@@ -24,6 +24,7 @@
             'home.roleViewer': 'Viewer',
             'home.roleViewerNote': 'Can watch and listen only',
             'home.roleHint': 'A participant needs the room code; a viewer can join directly.',
+            'home.openRoomNote': 'Once inside you can turn on your camera, microphone and screen sharing.',
             // Login / join
             'login.lobbyNote': 'This is a private room. Enter your name below and the host will let you in.',
             'login.username': 'Username',
@@ -353,6 +354,7 @@
             'home.roleViewer': '观众',
             'home.roleViewerNote': '只能观看和收听',
             'home.roleHint': '对话者需要房间的授权码；观众可以直接进入。',
+            'home.openRoomNote': '进入后即可开启摄像头、麦克风和屏幕共享。',
             'login.lobbyNote': '这是一个私密房间。在下方输入你的名字，主持人会让你进入。',
             'login.username': '用户名',
             'login.password': '密码',

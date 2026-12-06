@@ -129,11 +129,16 @@
     // The 360 tier is the web client's low-data mode (480x360 at 15 fps):
     // half the frame rate needs far fewer bits, and asking for more would
     // spend the uplink on detail nobody can see at that size.
+    // [Sozvon fork] Raised from the earlier conservative numbers: the room
+    // now relays through a TURN server on a fat path rather than a small VPS
+    // uplink, so a sharper picture is affordable.  720p earns 3.5 Mbit/s and
+    // 1080p 6 Mbit/s; the 640x480 tier keeps its old rate, since a picture
+    // that small gains nothing from more bits.
     const CAMERA_CEILING = [
         [360, 500000],              // 480x360, low-data mode
-        [540, 1200000],             // 640x480, the default capture
-        [960, 2500000],             // 720p, and 1280x960 and what is cut from it
-        [Infinity, 4000000],        // 1080p and above (the blackboard mode)
+        [540, 1200000],             // 640x480
+        [960, 3500000],             // 720p, and 1280x960 and what is cut from it
+        [Infinity, 6000000],        // 1080p and above (the blackboard mode)
     ];
     // A phone's camera never sends more than this, whatever its picture:
     // the sender holds to it (galene.js withDeviceCeiling), since no
@@ -148,11 +153,15 @@
     // 1.0 Mbit/s keeps slides, text and code sharp -- the content a screen
     // share actually carries -- and lets a 6-7 Mbit/s server serve ~6
     // viewers instead of 4.
-    const SCREENSHARE_CEILING = 1000000;
-    // [Sozvon fork] Start lower (600 kbit/s): a new stream on a narrow server
-    // uplink should not open at a rate the path cannot hold, or the first
-    // seconds of every call flood it and the jitter buffer breaks the audio.
-    const START_CAP = 600000;       // what a new stream is first asked for
+    // [Sozvon fork] Raised to 2.5 Mbit/s: a screen share carries text and
+    // code, and at 1.0 Mbit/s letters blurred while scrolling.  A share is
+    // still never simulcast, so this is one stream per presenter.
+    const SCREENSHARE_CEILING = 2500000;
+    // [Sozvon fork] What a new stream is first asked for.  Raised from 600
+    // kbit/s: the old value was chosen for a narrow server uplink, and a
+    // stream on a path that can hold more now reaches its tier in one step
+    // instead of climbing for several seconds.
+    const START_CAP = 900000;       // what a new stream is first asked for
     // [Sozvon fork] Cut harder on congestion (0.5 instead of 0.6) so a
     // saturated uplink is relieved in one step rather than two.
     const DECREASE = 0.5;           // new cap = DECREASE x what arrived

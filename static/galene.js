@@ -12597,6 +12597,17 @@ async function start() {
         if(!r.ok)
             throw new Error(`${r.status} ${r.statusText}`);
         groupStatus = await r.json()
+        // [Sozvon fork] A room that admits any visitor as a full participant
+        // has no password to ask for.  Leaving the field on screen only makes
+        // people wonder what to type.
+        if(groupStatus.openAccess) {
+            const form = document.getElementById('passwordform');
+            if(form)
+                form.classList.add('invisible');
+            const remember = document.getElementById('rememberform');
+            if(remember)
+                remember.classList.add('invisible');
+        }
     } catch(e) {
         console.error(e);
         displayWarning(Sozvon.i18n.t('toast.fetchStatus', {error: e}));

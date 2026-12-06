@@ -577,13 +577,13 @@ test('the ceiling follows the largest picture the camera has shown', () => {
     let ctl = new b.Controller(b.START_CAP, 'camera');
     let rx = receiver();
     obeying(ctl, rx, 200, {height: 720});
-    assert.strictEqual(ctl.cap, 2500000);
+    assert.strictEqual(ctl.cap, 3500000);
     obeying(ctl, rx, 200, {height: 1080});
-    assert.strictEqual(ctl.cap, 4000000);
+    assert.strictEqual(ctl.cap, 6000000);
     // a picture the sender shrinks for a while does not lower it
     obeying(ctl, rx, 50, {height: 540});
-    assert.strictEqual(ctl.ceiling(), 4000000);
-    assert.strictEqual(ctl.cap, 4000000);
+    assert.strictEqual(ctl.ceiling(), 6000000);
+    assert.strictEqual(ctl.cap, 6000000);
 });
 
 test('a picture held upright gets the ceiling of its short side', () => {
@@ -595,8 +595,8 @@ test('a picture held upright gets the ceiling of its short side', () => {
     assert.strictEqual(ctl.cap, 1200000);
     // and 720p upright is still 720p
     obeying(ctl, rx, 200, {width: 720, height: 1280});
-    assert.strictEqual(ctl.ceiling(), 2500000);
-    assert.strictEqual(ctl.cap, 2500000);
+    assert.strictEqual(ctl.ceiling(), 3500000);
+    assert.strictEqual(ctl.cap, 3500000);
 });
 
 test('the capture a picture format cuts from is not 1080p', () => {
@@ -605,11 +605,11 @@ test('the capture a picture format cuts from is not 1080p', () => {
     for(let [width, height] of [[1280, 960], [960, 1280], [960, 960]]) {
         let ctl = new b.Controller(b.START_CAP, 'camera');
         obeying(ctl, receiver(), 200, {width, height});
-        assert.strictEqual(ctl.ceiling(), 2500000, `${width}x${height}`);
+        assert.strictEqual(ctl.ceiling(), 3500000, `${width}x${height}`);
     }
     let ctl = new b.Controller(b.START_CAP, 'camera');
     obeying(ctl, receiver(), 200, {width: 1920, height: 1080});
-    assert.strictEqual(ctl.ceiling(), 4000000, '1080p keeps its own');
+    assert.strictEqual(ctl.ceiling(), 6000000, '1080p keeps its own');
 });
 
 test('a camera at its ceiling is still cut when playback suffers', () => {

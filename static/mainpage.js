@@ -31,53 +31,11 @@
             if(cleaned !== group.value)
                 group.value = cleaned;
         });
-    const code = document.getElementById('speakercode');
-    if(code)
-        code.addEventListener('input', () => {
-            const cleaned = code.value.replace(/[^A-Za-z0-9]/g, '').slice(0, 32);
-            if(cleaned !== code.value)
-                code.value = cleaned;
-        });
 })();
-
-// [Sozvon fork] The role decides what the form asks for.  A participant
-// needs the room's code; a viewer does not, and showing an empty code field
-// to a viewer only invites the question of what leaving it blank means.
-function selectedRole() {
-    const checked = document.querySelector('input[name="role"]:checked');
-    return checked ? checked.value : 'speaker';
-}
-
-function applyRole() {
-    const field = document.getElementById('speakercode-field');
-    const hint = document.getElementById('role-hint');
-    if(!field)
-        return;
-    const viewer = selectedRole() === 'viewer';
-    field.hidden = viewer;
-    if(viewer) {
-        const code = document.getElementById('speakercode');
-        if(code)
-            code.value = '';
-    } else {
-        const code = document.getElementById('speakercode');
-        if(code)
-            code.focus();
-    }
-    if(hint)
-        hint.textContent = viewer
-            ? '你将以观众身份进入：可以看和听，不能发言。'
-            : '对话者需要房间的授权码，可以向房间里的所有人发言。';
-}
-
-for(const radio of document.querySelectorAll('input[name="role"]'))
-    radio.addEventListener('change', applyRole);
-applyRole();
 
 document.getElementById('groupform').onsubmit = async function(e) {    e.preventDefault();
     clearError();
     let groupinput = document.getElementById('group')
-    let codeinput = document.getElementById('speakercode');
     let button = document.getElementById('submitbutton');
 
     let group = groupinput.value.trim();
@@ -91,26 +49,6 @@ document.getElementById('groupform').onsubmit = async function(e) {    e.prevent
         displayError('房间号必须是 8 位数字。');
         return;
     }
-    let code = codeinput ? codeinput.value.trim() : '';
-    const role = selectedRole();
-    if(role === 'speaker' && code === '') {
-        displayError('对话者需要授权码。没有授权码请改选「观众」。');
-        return;
-    }
-    if(code !== '' && !/^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9]{4,32}$/.test(code)) {
-        displayError('授权码只能是字母和数字的组合，长度 4–32 位。');
-        return;
-    }
-
-    // [Sozvon fork] Remember the speaker code for the room page, which
-    // fills it into the password field.  An empty code clears it, so a
-    // visitor who removes the code joins as an observer next time.
-    try {
-        if(code)
-            sessionStorage.setItem('sozvon-speaker-code', code);
-        else
-            sessionStorage.removeItem('sozvon-speaker-code');
-    } catch(e) { /* private mode: the code is typed again in the room */ }
 
     let url = '/group/' + group + '/';
     let statusUrl = url + '.status.json';

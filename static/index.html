@@ -47,41 +47,16 @@
                inputmode="numeric" maxlength="8" pattern="\d{8}"
                data-i18n-placeholder="home.roomPlaceholder" placeholder="8 位数字，例如：20260101"/>
 
-        <!-- [Sozvon fork] Who you are is chosen here rather than inferred from
-             whether a code was typed.  Two buttons: a participant, who needs
-             the room's code, and a viewer, who does not.  The code field only
-             appears for a participant, so nobody has to reason about what
-             leaving it blank means. -->
-        <fieldset class="role-picker">
-          <legend data-i18n="home.roleLegend">以什么身份进入：</legend>
-          <div class="role-options">
-            <label class="role-option">
-              <input type="radio" name="role" value="speaker" checked/>
-              <span class="role-title" data-i18n="home.roleSpeaker">对话者 / 主持人</span>
-              <span class="role-note" data-i18n="home.roleSpeakerNote">可以发言、共享屏幕</span>
-            </label>
-            <label class="role-option">
-              <input type="radio" name="role" value="viewer"/>
-              <span class="role-title" data-i18n="home.roleViewer">观众</span>
-              <span class="role-note" data-i18n="home.roleViewerNote">只能观看和收听</span>
-            </label>
-          </div>
-        </fieldset>
-
-        <div id="speakercode-field">
-          <label for="speakercode" data-i18n="home.speakerCode">授权码：</label>
-          <input id="speakercode" type="password" name="speakercode"
-                 class="form-control form-control-inline" autocomplete="off"
-                 maxlength="32" pattern="(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9]{4,32}"
-                 data-i18n-placeholder="home.speakerCodeHint" placeholder="字母+数字组合，例如 meet2026"/>
-        </div>
-
+        <!-- [Sozvon fork] Everyone who enters is a full participant: the room
+             grants the present permission to any visitor, so there is no code
+             to type and no role to choose.  Asking for either would imply a
+             restriction the room does not have. -->
         <input id='submitbutton' type="submit" value="Join" class="btn btn-blue btn-large" data-i18n-value="home.join"/><br/>
       </form>
 
       <p id="errormessage"></p>
 
-      <p class="audience-note" id="role-hint" data-i18n="home.roleHint">对话者需要房间的授权码；观众可以直接进入。</p>
+      <p class="audience-note" data-i18n="home.openRoomNote">进入后即可开启摄像头、麦克风和屏幕共享。</p>
   
       <div id="public-groups" class="groups">
         <h2 data-i18n="home.publicGroups">Public groups</h2>
