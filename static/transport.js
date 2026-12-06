@@ -53,13 +53,32 @@ function SSETransport(url) {
     this._sending = false;
     this._closed = false;
 
-    const base = url.replace(/^ws:/, 'http:').replace(/^wss:/, 'https:')
-        .replace(/\/ws$/, '');
-    this._streamUrl = base + '/sse/stream?token=' + this.token;
-    this._sendUrl = base + '/sse/send?token=' + this.token;
+    // The stream lives beside the page, not at whatever host the server put
+    // in its endpoint: behind a reverse proxy that field can carry the
+    // proxy's internal address (127.0.0.1), which the browser cannot reach.
+    // The page's own origin is the one address that is certainly correct.
+    this._streamUrl = '/sse/stream?token=' + this.token;
+    this._sendUrl = '/sse/send?token=' + this.token;
+
+    // The session code reads the ready-state constants off the socket object
+    // itself (`socket.readyState === socket.OPEN`), as it does with a real
+    // WebSocket.  Without them the comparison is against undefined and every
+    // send is refused with "Connection is not open".
+    this.CONNECTING = 0;
+    this.OPEN = 1;
+    this.CLOSING = 2;
+    this.CLOSED = 3;
 
     this._open();
 }
+
+// The session code reads the ready-state constants off the socket object, the
+// way it does with a real WebSocket.  Without these, "is this open?" compares
+// against undefined and every send is refused.
+SSETransport.CONNECTING = 0;
+SSETransport.OPEN = 1;
+SSETransport.CLOSING = 2;
+SSETransport.CLOSED = 3;
 
 SSETransport.prototype._open = function() {
     const self = this;

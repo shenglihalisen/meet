@@ -894,6 +894,13 @@ func sseStreamHandler(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
+	// A stream that carries only headers is not "open" to EventSource: the
+	// browser fires onopen when the first bytes of the body arrive, and the
+	// client will not send its handshake until it does.  One comment is
+	// enough to start it, and it costs the client nothing.
+	fmt.Fprint(w, ": connected\n\n")
+	flusher.Flush()
+
 	// The session runs until the client stops reading or closes the stream.
 	// A periodic comment keeps intermediaries from timing the stream out.
 	done := make(chan struct{})
