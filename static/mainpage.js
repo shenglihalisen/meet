@@ -20,8 +20,27 @@
 
 'use strict';
 
-document.getElementById('groupform').onsubmit = async function(e) {
-    e.preventDefault();
+// [Sozvon fork] Keep the two code fields to their alphabets as they are
+// typed, so a stray character never reaches the submit handler: the room
+// number takes digits only, the speaker code letters and digits.
+(function() {
+    const group = document.getElementById('group');
+    if(group)
+        group.addEventListener('input', () => {
+            const cleaned = group.value.replace(/\D/g, '').slice(0, 8);
+            if(cleaned !== group.value)
+                group.value = cleaned;
+        });
+    const code = document.getElementById('speakercode');
+    if(code)
+        code.addEventListener('input', () => {
+            const cleaned = code.value.replace(/[^A-Za-z0-9]/g, '').slice(0, 32);
+            if(cleaned !== code.value)
+                code.value = cleaned;
+        });
+})();
+
+document.getElementById('groupform').onsubmit = async function(e) {    e.preventDefault();
     clearError();
     let groupinput = document.getElementById('group')
     let codeinput = document.getElementById('speakercode');
@@ -31,11 +50,23 @@ document.getElementById('groupform').onsubmit = async function(e) {
     if(group === '')
         return;
 
+    // [Sozvon fork] Room numbers are eight digits and speaker codes mix
+    // letters with digits.  Checked here so a typo is caught before a round
+    // trip, and with a message that says what is wrong.
+    if(!/^\d{8}$/.test(group)) {
+        displayError('房间号必须是 8 位数字。');
+        return;
+    }
+    let code = codeinput ? codeinput.value.trim() : '';
+    if(code !== '' && !/^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9]{4,32}$/.test(code)) {
+        displayError('授权码只能是字母和数字的组合，长度 4–32 位。');
+        return;
+    }
+
     // [Sozvon fork] Remember the speaker code for the room page, which
     // fills it into the password field.  An empty code clears it, so a
     // visitor who removes the code joins as an observer next time.
     try {
-        let code = codeinput ? codeinput.value : '';
         if(code)
             sessionStorage.setItem('sozvon-speaker-code', code);
         else

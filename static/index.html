@@ -44,7 +44,8 @@
       <form id="groupform">
         <label for="group" data-i18n="home.group">房间号：</label>
         <input id="group" type="text" name="group" class="form-control form-control-inline" autofocus
-               data-i18n-placeholder="home.roomPlaceholder" placeholder="例如：meeting1"/>
+               inputmode="numeric" maxlength="8" pattern="\d{8}"
+               data-i18n-placeholder="home.roomPlaceholder" placeholder="8 位数字，例如：20260101"/>
 
         <!-- [Sozvon fork] The speaker code travels with the visitor from
              the front page to the room, so they type it once.  It is kept
@@ -53,7 +54,8 @@
         <label for="speakercode" data-i18n="home.speakerCode">授权码（可选）：</label>
         <input id="speakercode" type="password" name="speakercode"
                class="form-control form-control-inline" autocomplete="off"
-               data-i18n-placeholder="home.speakerCodeHint" placeholder="对话者请填写，观众留空"/>
+               maxlength="32" pattern="(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9]{4,32}"
+               data-i18n-placeholder="home.speakerCodeHint" placeholder="字母+数字组合，观众留空"/>
 
         <input id='submitbutton' type="submit" value="Join" class="btn btn-blue btn-large" data-i18n-value="home.join"/><br/>
       </form>

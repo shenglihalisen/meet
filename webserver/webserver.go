@@ -264,6 +264,13 @@ func httpError(w http.ResponseWriter, err error) {
 		http.Error(w, "unknown permission", http.StatusBadRequest)
 		return
 	}
+	// [Sozvon fork] The two room codes have fixed shapes; a host who gets
+	// one wrong should be told what the shape is, not shown a 500.
+	if errors.Is(err, group.ErrBadRoomNumber) ||
+		errors.Is(err, group.ErrBadSpeakerCode) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	var autherr *group.NotAuthorisedError
 	if errors.As(err, &autherr) {
 		log.Printf("HTTP server error: %v", err)

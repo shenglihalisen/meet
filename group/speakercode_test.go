@@ -210,3 +210,69 @@ func contains(xs []string, x string) bool {
 	}
 	return false
 }
+
+func TestValidRoomNumber(t *testing.T) {
+	good := []string{"20260101", "12345678", "00000000"}
+	for _, n := range good {
+		if !validRoomNumber(n) {
+			t.Errorf("%q should be a valid room number", n)
+		}
+	}
+	bad := []string{
+		"1234567",    // seven digits
+		"123456789",  // nine digits
+		"1234567a",   // a letter
+		"1234 678",   // a space
+		"meeting1",   // the old style
+		"",           // empty
+		"１２３４５６７８", // full-width digits
+	}
+	for _, n := range bad {
+		if validRoomNumber(n) {
+			t.Errorf("%q should be refused as a room number", n)
+		}
+	}
+}
+
+func TestValidSpeakerCode(t *testing.T) {
+	good := []string{"meet2026", "abc1", "A1b2C3", "1234abcd", "x9y8"}
+	for _, c := range good {
+		if !validSpeakerCode(c) {
+			t.Errorf("%q should be a valid speaker code", c)
+		}
+	}
+	bad := []string{
+		"123456",    // digits only
+		"abcdef",    // letters only
+		"ab1",       // too short
+		"a1",        // far too short
+		"abc-123",   // a dash
+		"abc 123",   // a space
+		"密码1234",    // non-ASCII
+		"",          // empty
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", // 34 characters
+	}
+	for _, c := range bad {
+		if validSpeakerCode(c) {
+			t.Errorf("%q should be refused as a speaker code", c)
+		}
+	}
+}
+
+func TestCreationRefusesBadCodes(t *testing.T) {
+	// The validator lives in UpdateDescriptionHosted, which needs a writable
+	// group directory; these cases fail before touching the disk.
+	var d Description
+	d.SpeakerCode = Password{Type: "plain", Key: strptr("123456")}
+	if err := UpdateDescriptionHosted("20260101", "", &d, "h", "p");
+		err != ErrBadSpeakerCode {
+		t.Errorf("digits-only code: got %v, want ErrBadSpeakerCode", err)
+	}
+	d.SpeakerCode = Password{}
+	if err := UpdateDescriptionHosted("meeting1", "", &d, "h", "p");
+		err != ErrBadRoomNumber {
+		t.Errorf("letter room: got %v, want ErrBadRoomNumber", err)
+	}
+}
+
+func strptr(s string) *string { return &s }

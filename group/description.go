@@ -19,6 +19,52 @@ var ErrTagMismatch = errors.New("tag mismatch")
 var ErrDescriptionsNotWritable = &NotAuthorisedError{}
 var ErrUnknownPermission = errors.New("unknown permission")
 
+// [Sozvon fork] Validation of the two codes a room carries.
+//
+// A room number is what an audience types to get in, so it is a plain
+// eight-digit number: nothing to spell out over a phone, nothing to
+// mistype into a URL.  A speaker code is a password, so it has to mix
+// letters and digits -- an all-digit or all-letter code is refused,
+// since either is guessable by the other kind of search.
+var (
+	ErrBadRoomNumber  = errors.New("room number must be exactly 8 digits")
+	ErrBadSpeakerCode = errors.New("speaker code must mix letters and digits, 4 to 32 characters")
+)
+
+// validRoomNumber reports whether name is a room number as the host page
+// creates them: exactly eight ASCII digits.
+func validRoomNumber(name string) bool {
+	if len(name) != 8 {
+		return false
+	}
+	for _, c := range name {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// validSpeakerCode reports whether code is acceptable as a speaker code:
+// 4 to 32 ASCII letters and digits, with at least one of each.
+func validSpeakerCode(code string) bool {
+	if len(code) < 4 || len(code) > 32 {
+		return false
+	}
+	letter, digit := false, false
+	for _, c := range code {
+		switch {
+		case c >= '0' && c <= '9':
+			digit = true
+		case (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'):
+			letter = true
+		default:
+			return false
+		}
+	}
+	return letter && digit
+}
+
 type Permissions struct {
 	// non-empty for a named permissions set
 	name string
@@ -415,6 +461,23 @@ func UpdateDescriptionHosted(name, etag string, desc *Description,
 	host, hostPassword string) error {
 	if desc.Users != nil || desc.WildcardUser != nil || desc.AuthKeys != nil {
 		return errors.New("description is not sanitised")
+	}
+
+	// [Sozvon fork] Rooms are created with an eight-digit number, and a
+	// speaker code must mix letters and digits.  Checked here rather than
+	// in the HTTP handler so every caller is covered.  Only a creation is
+	// checked: an existing room is edited in place, and the rooms that
+	// predate this rule keep working.
+	if etag == "" {
+		if !validRoomNumber(name) {
+			return ErrBadRoomNumber
+		}
+		if desc.SpeakerCode.Type != "" {
+			key := desc.SpeakerCode.Key
+			if key == nil || !validSpeakerCode(*key) {
+				return ErrBadSpeakerCode
+			}
+		}
 	}
 
 	groups.mu.Lock()

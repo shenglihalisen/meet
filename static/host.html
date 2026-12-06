@@ -77,6 +77,7 @@
       background: #23304a;
       color: #93b4f5;
     }
+    .tag.legacy { background: #3a3020; color: #d7b06a; }
   </style>
 </head>
 <body>
@@ -97,12 +98,14 @@
   <div id="panel" style="display:none">
     <div class="card">
       <h2>创建会议室</h2>
-      <label for="rname">房间号（观众用它进入，建议英文或数字）</label>
-      <input id="rname" type="text" placeholder="例如：meeting1"/>
+      <label for="rname">房间号（8 位数字，观众用它进入）</label>
+      <input id="rname" type="text" inputmode="numeric" maxlength="8"
+             placeholder="例如：20260101" pattern="\d{8}"/>
       <div class="row">
         <div>
-          <label for="rcode">授权码（对话者填写）</label>
-          <input id="rcode" type="text" placeholder="留空则无需授权码"/>
+          <label for="rcode">授权码（字母+数字组合，4–32 位）</label>
+          <input id="rcode" type="text" autocomplete="off"
+                 placeholder="例如：meet2026"/>
         </div>
         <div>
           <label for="rlimit">对话者人数上限</label>
@@ -152,10 +155,15 @@ function say(which, text, ok) {
     m.className = 'msg ' + (ok ? 'ok' : 'err');
 }
 
-// A room name becomes a file name on the server; keep it to what the
-// server's own validator accepts rather than letting it 400 later.
+// [Sozvon fork] A room number is exactly eight digits; a speaker code is
+// 4 to 32 letters and digits with at least one of each.  The server checks
+// the same rules, so this is only about telling the host early and clearly.
 function validRoomName(n) {
-    return /^[A-Za-z0-9_.@-]{1,64}$/.test(n);
+    return /^\d{8}$/.test(n);
+}
+
+function validSpeakerCode(c) {
+    return /^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9]{4,32}$/.test(c);
 }
 
 async function login() {
@@ -224,8 +232,12 @@ async function refreshRooms() {
             const limit = r['speaker-limit'] || 2;
             const from = r['not-before'] ? toLocalInput(r['not-before']).replace('T', ' ') : '立即';
             const to = r['expires'] ? toLocalInput(r['expires']).replace('T', ' ') : '长期';
+            // A room made before room numbers became eight digits still
+            // works; mark it so the host knows why it looks different.
+            const legacy = /^\d{8}$/.test(r.name) ? '' :
+                ' <span class="tag legacy" title="旧房间号，仍可使用">旧</span>';
             html += `<tr>
-              <td><strong>${r.name}</strong></td>
+              <td><strong>${r.name}</strong>${legacy}</td>
               <td>${code}</td>
               <td>${limit}</td>
               <td><span class="tag">${from} → ${to}</span></td>
@@ -247,7 +259,11 @@ async function createRoom() {
     const to = el('rto').value;
 
     if(!name) { say('createmsg', '请填写房间号。', false); return; }
-    if(!validRoomName(name)) { say('createmsg', '房间号只能用字母、数字和 . _ @ -', false); return; }
+    if(!validRoomName(name)) { say('createmsg', '房间号必须是 8 位数字。', false); return; }
+    if(code && !validSpeakerCode(code)) {
+        say('createmsg', '授权码只能是字母和数字的组合，长度 4–32 位，且两者都要有。', false);
+        return;
+    }
 
     const body = { 'max-clients': 0 };
     if(code) body['speaker-code'] = { type: 'plain', key: code };
