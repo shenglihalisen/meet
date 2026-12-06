@@ -101,17 +101,7 @@
       <label for="rname">房间号（8 位数字，观众用它进入）</label>
       <input id="rname" type="text" inputmode="numeric" maxlength="8"
              placeholder="例如：20260101" pattern="\d{8}"/>
-      <div class="row">
-        <div>
-          <label for="rcode">授权码（字母+数字组合，4–32 位）</label>
-          <input id="rcode" type="text" autocomplete="off"
-                 placeholder="例如：meet2026"/>
-        </div>
-        <div>
-          <label for="rlimit">对话者人数上限</label>
-          <input id="rlimit" type="number" min="0" max="20" value="2"/>
-        </div>
-      </div>
+      <p class="hint">新房间默认开放：拿到链接的人都能开摄像头、麦克风和屏幕共享。</p>
       <div class="row">
         <div>
           <label for="rfrom">开放时间（可留空，预约用）</label>
@@ -137,15 +127,11 @@
 'use strict';
 
 // The host account is the server's admin user; every request below carries
-// its Basic credentials. Kept in sessionStorage so a refresh does not log
-// the host out, and dropped when the tab closes.
-const STORE = 'sozvon-host-auth';
+// a signed cookie returned by the login endpoint.  The password is never
+// kept in the page or in storage.
+const STORE = 'sozvon-host-user';
 
 let auth = null;
-
-function creds() {
-    return auth ? 'Basic ' + btoa(auth.user + ':' + auth.pass) : '';
-}
 
 function el(id) { return document.getElementById(id); }
 
@@ -175,14 +161,18 @@ async function login() {
     }
     el('loginbtn').disabled = true;
     try {
-        const resp = await fetch('/galene-api/v0/.groups', {
-            headers: { 'Authorization': 'Basic ' + btoa(user + ':' + pass) },
+        // The gateway drops Authorization headers, so credentials go in the
+        // body and the server answers with an HttpOnly session cookie.
+        const resp = await fetch('/galene-api/v0/.login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: user, password: pass }),
         });
         if(!resp.ok) {
             say('loginmsg', resp.status === 401 ? '账号或密码错误。' : '登录失败：' + resp.status, false);
             return;
         }
-        auth = { user, pass };
+        auth = { user };
         try { sessionStorage.setItem(STORE, JSON.stringify(auth)); } catch(e) {}
         el('loginmsg').textContent = '';
         el('logincard').style.display = 'none';
@@ -208,7 +198,7 @@ async function refreshRooms() {
     const box = el('roomlist');
     box.innerHTML = '<div class="empty">加载中…</div>';
     try {
-        const resp = await fetch('/galene-api/v0/.groups', { headers: { 'Authorization': creds() } });
+        const resp = await fetch('/galene-api/v0/.groups');
         if(!resp.ok) { box.innerHTML = '<div class="empty">无法读取房间列表：' + resp.status + '</div>'; return; }
         const names = await resp.json();
         const list = (names || []).filter(n => !n.startsWith('hub/'));
@@ -219,7 +209,7 @@ async function refreshRooms() {
         // Fetch each description for its code and time window.
         const rows = await Promise.all(list.map(async n => {
             try {
-                const r = await fetch('/galene-api/v0/.groups/' + encodeURIComponent(n), { headers: { 'Authorization': creds() } });
+                const r = await fetch('/galene-api/v0/.groups/' + encodeURIComponent(n));
                 if(!r.ok) return { name: n };
                 return Object.assign({ name: n }, await r.json());
             } catch(e) { return { name: n }; }
@@ -253,21 +243,13 @@ async function refreshRooms() {
 
 async function createRoom() {
     const name = el('rname').value.trim();
-    const code = el('rcode').value;
-    const limit = parseInt(el('rlimit').value, 10) || 0;
     const from = el('rfrom').value;
     const to = el('rto').value;
 
     if(!name) { say('createmsg', '请填写房间号。', false); return; }
     if(!validRoomName(name)) { say('createmsg', '房间号必须是 8 位数字。', false); return; }
-    if(code && !validSpeakerCode(code)) {
-        say('createmsg', '授权码只能是字母和数字的组合，长度 4–32 位，且两者都要有。', false);
-        return;
-    }
 
     const body = { 'max-clients': 0 };
-    if(code) body['speaker-code'] = { type: 'plain', key: code };
-    if(limit > 0) body['speaker-limit'] = limit;
     if(from) body['not-before'] = new Date(from).toISOString();
     if(to) body['expires'] = new Date(to).toISOString();
 
@@ -275,12 +257,15 @@ async function createRoom() {
     try {
         const resp = await fetch('/galene-api/v0/.groups/' + encodeURIComponent(name), {
             method: 'PUT',
-            headers: { 'Authorization': creds(), 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Sozvon-Open-Room': '1',
+            },
             body: JSON.stringify(body),
         });
         if(resp.status === 201) {
-            say('createmsg', `会议室「${name}」已创建。观众链接：${location.origin}/group/${name}/`, true);
-            el('rname').value = ''; el('rcode').value = '';
+            say('createmsg', `会议室「${name}」已创建。进入链接：${location.origin}/group/${name}/`, true);
+            el('rname').value = '';
             await refreshRooms();
         } else if(resp.status === 204) {
             say('createmsg', `会议室「${name}」已更新。`, true);
@@ -309,7 +294,7 @@ try {
         auth = JSON.parse(saved);
         el('hostuser').value = auth.user;
         (async () => {
-            const resp = await fetch('/galene-api/v0/.groups', { headers: { 'Authorization': creds() } });
+            const resp = await fetch('/galene-api/v0/.groups');
             if(resp.ok) {
                 el('logincard').style.display = 'none';
                 el('panel').style.display = '';

@@ -486,6 +486,44 @@ func UpdateDescription(name, etag string, desc *Description) error {
 		}
 	}
 
+	return updateDescription(name, etag, desc)
+}
+
+// CreateOpenRoom creates the kind of room the host page makes: every visitor
+// may speak, and the authenticated creator is its operator.  The credentials
+// are already verified by the time this is called, and are never accepted in
+// the request body -- the management API deliberately refuses unsanitised
+// descriptions.  The caller has to opt into this by naming the entry point;
+// ordinary API writes keep their usual meaning. (Sozvon)
+func CreateOpenRoom(name string, desc *Description, host string) error {
+	if !validRoomNumber(name) {
+		return ErrBadRoomNumber
+	}
+	d := *desc
+	d.WildcardUser = &UserDescription{
+		Password:    Password{Type: "wildcard"},
+		Permissions: Permissions{name: "present"},
+	}
+	// The operator's password comes from the server's own configuration,
+	// never from the request: the console proves who it is with a cookie.
+	if host != "" {
+		conf, err := GetConfiguration()
+		if err != nil {
+			return err
+		}
+		if u, ok := conf.Users[host]; ok && u.Password.Type == "plain" && u.Password.Key != nil {
+			d.Users = map[string]UserDescription{
+				host: {
+					Password:    u.Password,
+					Permissions: Permissions{name: "op"},
+				},
+			}
+		}
+	}
+	return updateDescription(name, "", &d)
+}
+
+func updateDescription(name, etag string, desc *Description) error {
 	groups.mu.Lock()
 	defer groups.mu.Unlock()
 

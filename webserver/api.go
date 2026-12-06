@@ -93,6 +93,11 @@ func checkAdmin(w http.ResponseWriter, r *http.Request, groupname string) bool {
 	creds.Token = parseBearerToken(r.Header.Get("Authorization"))
 
 	ok := isAdminOrExplicitPassword(groupname, "", creds)
+	// A gateway may strip Authorization.  A signed cookie issued by the
+	// body-based login carries the same authority and no password.
+	if !ok && adminFromCookie(r) != "" {
+		ok = true
+	}
 	if !ok {
 		if hasAuth || creds.Token != "" {
 			// escalating delay slows password guessing (Sozvon);
@@ -217,6 +222,20 @@ func apiHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch kind {
+	case ".login":
+		if rest != "" {
+			http.NotFound(w, r)
+			return
+		}
+		adminLoginHandler(w, r)
+		return
+	case ".logout":
+		if rest != "" {
+			http.NotFound(w, r)
+			return
+		}
+		adminLogoutHandler(w, r)
+		return
 	case ".stats":
 		if rest != "" {
 			http.NotFound(w, r)
@@ -333,11 +352,19 @@ func apiGroupHandler(w http.ResponseWriter, r *http.Request, pth string) {
 		if done {
 			return
 		}
-		// [Sozvon fork] This used to also seed the caller into the new
-		// room as its host.  That granted a permission the request never
-		// asked for and quietly changed what the management API means, so
-		// it is gone: a room's users are exactly what the caller writes.
-		err = group.UpdateDescription(g, etag, &newdesc)
+		// [Sozvon fork] The host page asks for an open room and its own
+		// operator account by sending this header.  A plain API write has
+		// never implied either, so it keeps the standard behaviour and the
+		// caller's credentials are not quietly installed anywhere.
+		if r.Header.Get("X-Sozvon-Open-Room") == "1" && etag == "" {
+			host, _, hasAuth := r.BasicAuth()
+			if !hasAuth {
+				host = adminFromCookie(r)
+			}
+			err = group.CreateOpenRoom(g, &newdesc, host)
+		} else {
+			err = group.UpdateDescription(g, etag, &newdesc)
+		}
 		if err != nil {
 			httpError(w, err)
 			return

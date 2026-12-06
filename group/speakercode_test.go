@@ -15,6 +15,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -278,3 +280,51 @@ func TestCreationRefusesBadCodes(t *testing.T) {
 }
 
 func strptr(s string) *string { return &s }
+
+// The host page creates a room by asking for an open one: any visitor gets
+// "present", and the authenticated creator gets "op".  A plain UpdateDescription
+// must not do either -- that is what keeps the management API honest.
+func TestCreateOpenRoom(t *testing.T) {
+	if err := setupTest(t.TempDir(), t.TempDir(), true); err != nil {
+		t.Fatalf("setupTest: %v", err)
+	}
+	conf := `{"writableGroups": true, "users": {"admin": {"password": "hostpass", "permissions": "admin"}}}`
+	if err := os.WriteFile(filepath.Join(DataDirectory, "config.json"), []byte(conf), 0600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	var d Description
+	if err := CreateOpenRoom("20261207", &d, "admin"); err != nil {
+		t.Fatalf("CreateOpenRoom: %v", err)
+	}
+
+	got, err := GetDescription("20261207")
+	if err != nil {
+		t.Fatalf("GetDescription: %v", err)
+	}
+	if got.WildcardUser == nil ||
+		!permissionsEqual(got.WildcardUser.Permissions.Permissions(got),
+			[]string{"present", "message"}) {
+		t.Errorf("visitors not admitted as speakers: %#v", got.WildcardUser)
+	}
+	u, ok := got.Users["admin"]
+	if !ok || !permissionsEqual(u.Permissions.Permissions(got),
+		[]string{"op", "present", "message", "caption", "token"}) {
+		t.Errorf("creator is not the operator: %#v", got.Users)
+	}
+	cfg, err := GetConfiguration()
+	if err != nil {
+		t.Fatalf("GetConfiguration: %v", err)
+	}
+	ok, err = u.Password.Match(*cfg.Users["admin"].Password.Key)
+	if err != nil || !ok {
+		t.Errorf("host password does not match the config: %v %v", ok, err)
+	}
+
+	// A room whose name is not a number is refused by this entry point,
+	// because its only caller is the host page with its eight-digit field.
+	if err := CreateOpenRoom("meeting", &Description{}, "admin");
+		err != ErrBadRoomNumber {
+		t.Errorf("lettered room name: got %v, want ErrBadRoomNumber", err)
+	}
+}
