@@ -58,6 +58,9 @@ function connected() {
     const ctx = vm.createContext({
         console: quiet,
         WebSocket: FakeWebSocket,
+        // [Sozvon fork] protocol.js builds its sockets through this factory so
+        // a deployment can pick the HTTP transport; here it is the websocket.
+        openSocket: (url) => new FakeWebSocket(url),
         RTCPeerConnection: FakePeerConnection,
         setTimeout: () => 0, clearTimeout() {},
         setInterval: () => 0, clearInterval() {},

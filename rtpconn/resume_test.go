@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/leyvanah/sozvon/socket"
 )
 
 func TestReplayRing(t *testing.T) {
@@ -145,7 +147,7 @@ func wsServer(t *testing.T) string {
 			if err != nil {
 				return
 			}
-			go StartClient(conn, nil)
+			go StartClient(socket.NewWebSocket(conn), nil)
 		}))
 	t.Cleanup(s.Close)
 	return "ws" + strings.TrimPrefix(s.URL, "http")

@@ -1,6 +1,7 @@
 package webserver
 
 import (
+	"sync"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -28,6 +29,7 @@ import (
 	"github.com/leyvanah/sozvon/diskwriter"
 	"github.com/leyvanah/sozvon/group"
 	"github.com/leyvanah/sozvon/rtpconn"
+	"github.com/leyvanah/sozvon/socket"
 	"github.com/leyvanah/sozvon/turnserver"
 )
 
@@ -73,6 +75,10 @@ func Serve(address string, dataDir string) error {
 		})
 	http.HandleFunc("/recordings/", recordingsHandler)
 	http.HandleFunc("/ws", wsHandler)
+	// [Sozvon fork] Signalling over plain HTTP, for gateways that refuse a
+	// websocket upgrade carrying Origin or User-Agent.
+	http.HandleFunc("/sse/stream", sseStreamHandler)
+	http.HandleFunc("/sse/send", sseSendHandler)
 	http.HandleFunc("/public-groups.json", publicHandler)
 	http.HandleFunc("/galene-api/", apiHandler)
 	http.HandleFunc("/healthz", healthzHandler)
@@ -834,11 +840,118 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	go func() {
-		err := rtpconn.StartClient(conn, addr)
+		err := rtpconn.StartClient(socket.NewWebSocket(conn), addr)
 		if err != nil {
 			log.Printf("client: %v", err)
 		}
 	}()
+}
+
+// [Sozvon fork] Signalling over ordinary HTTP, for deployments behind a
+// gateway that refuses a websocket upgrade carrying an Origin or User-Agent
+// header -- which a browser always sends.  The same protocol runs over an
+// event stream the server pushes down and POSTs the client sends up, so
+// nothing above the transport knows the difference.
+//
+// A stream is identified by a token the client generates.  Two requests share
+// it: GET holds the stream open, POST delivers frames into it.
+var sseStreams sync.Map // token -> *socket.SSE
+
+func sseStreamHandler(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+
+	token := r.URL.Query().Get("token")
+	if token == "" || len(token) > 128 {
+		http.Error(w, "bad token", http.StatusBadRequest)
+		return
+	}
+
+	addr, err := remoteTCPAddr(r)
+	if err != nil {
+		log.Printf("Remote address: %v", err)
+	}
+
+	remote := ""
+	if addr != nil {
+		remote = addr.String()
+	}
+	s := socket.NewSSE(w, flusher.Flush, remote)
+	// Publish before the first byte goes out: the client posts its handshake
+	// the moment it sees the stream open, and a POST that arrives before the
+	// map holds the token is answered 404 and its frame is lost.
+	sseStreams.Store(token, s)
+	defer sseStreams.Delete(token)
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	// Tells nginx and friends not to buffer the stream.
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
+
+	// The session runs until the client stops reading or closes the stream.
+	// A periodic comment keeps intermediaries from timing the stream out.
+	done := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(20 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				s.WriteComment()
+			}
+		}
+	}()
+
+	err = rtpconn.StartClient(s, addr)
+	close(done)
+	s.Close()
+	if err != nil {
+		log.Printf("sse client: %v", err)
+	}
+}
+
+func sseSendHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+
+	token := r.URL.Query().Get("token")
+	if token == "" {
+		http.Error(w, "bad token", http.StatusBadRequest)
+		return
+	}
+
+	v, ok := sseStreams.Load(token)
+	if !ok {
+		http.Error(w, "no such stream", http.StatusNotFound)
+		return
+	}
+	s := v.(*socket.SSE)
+
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		http.Error(w, "read failed", http.StatusBadRequest)
+		return
+	}
+	if len(body) == 0 {
+		http.Error(w, "empty body", http.StatusBadRequest)
+		return
+	}
+
+	if !s.Deliver(body) {
+		http.Error(w, "stream closed", http.StatusGone)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func recordingsHandler(w http.ResponseWriter, r *http.Request) {

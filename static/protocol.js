@@ -421,7 +421,13 @@ ServerConnection.prototype.send = function(m) {
  * @param {string} url - The URL to connect to.
  * @function
  */
-ServerConnection.prototype.connect = function(url) {
+ServerConnection.prototype.connect = function(url, transport) {
+    /**
+     * Which transport to use: "sse" for the HTTP path, anything else for the
+     * browser's websocket.  The server advertises this in the group status
+     * because only it knows what its gateway allows. (Sozvon)
+     */
+    let transportKind = transport || 'ws';
     let sc = this;
     if(sc.socket)
         throw new Error("Attempting to connect stale connection");
@@ -523,7 +529,7 @@ ServerConnection.prototype.connect = function(url) {
             old.close(4000, 'Resuming');
         } catch(e) {
         }
-        let s = new WebSocket(url);
+        let s = openSocket(url, transportKind);
         current = sc.socket = s;
         wire(s);
         sc.resuming.timer = setTimeout(() => {
@@ -642,7 +648,7 @@ ServerConnection.prototype.connect = function(url) {
             sc.send({type: 'ping'});
     }, 5000);
 
-    current = sc.socket = new WebSocket(url);
+    current = sc.socket = openSocket(url, transportKind);
     wire(current);
 
     /**

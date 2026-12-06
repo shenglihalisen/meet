@@ -1288,10 +1288,27 @@ type Configuration struct {
 	AllowAdminOrigin []string                   `json:"allowAdminOrigin,omitempty"`
 	ProxyURL         string                     `json:"proxyURL,omitempty"`
 	WritableGroups   bool                       `json:"writableGroups,omitempty"`
+	// [Sozvon fork] Force the signalling transport: "sse" makes clients use
+	// the HTTP event stream instead of a websocket, which is what a gateway
+	// that refuses the upgrade requires.  Empty leaves the choice to the
+	// client, which uses a websocket.
+	SignallingTransport string                  `json:"signallingTransport,omitempty"`
 	Users            map[string]UserDescription `json:"users,omitempty"`
 
 	// obsolete fields
 	Admin []ClientPattern `json:"admin,omitempty"`
+}
+
+// signallingTransport reports the transport clients should use for
+// signalling, as configured.  Reading the configuration on every status
+// request keeps a change on disk effective without a restart, which matches
+// how the rest of the configuration behaves. (Sozvon)
+func signallingTransport() string {
+	conf, err := GetConfiguration()
+	if err != nil {
+		return ""
+	}
+	return conf.SignallingTransport
 }
 
 func (conf Configuration) Zero() bool {
@@ -1508,6 +1525,11 @@ type Status struct {
 	Redirect          string `json:"redirect,omitempty"`
 	Location          string `json:"location,omitempty"`
 	Endpoint          string `json:"endpoint,omitempty"`
+	// [Sozvon fork] Which transport the client should use for signalling:
+	// "sse" when the deployment's gateway refuses a websocket upgrade
+	// carrying an Origin or User-Agent header, empty for the default
+	// websocket.  Set by the server's configuration.
+	Transport         string `json:"transport,omitempty"`
 	DisplayName       string `json:"displayName,omitempty"`
 	Description       string `json:"description,omitempty"`
 	AuthServer        string `json:"authServer,omitempty"`
@@ -1568,6 +1590,7 @@ func (g *Group) Status(authentified bool, base *url.URL) Status {
 		Name:              g.name,
 		Location:          location,
 		Endpoint:          endpoint,
+		Transport:         signallingTransport(),
 		DisplayName:       desc.DisplayName,
 		AuthServer:        desc.AuthServer,
 		AuthPortal:        desc.AuthPortal,

@@ -44,7 +44,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/leyvanah/sozvon/socket"
 	"github.com/pion/webrtc/v4"
 )
 
@@ -171,7 +171,7 @@ func lookupResumable(id, secret string) *webClient {
 
 // attachRequest asks the writer to carry on over a new connection.
 type attachRequest struct {
-	conn     *websocket.Conn
+	conn     socket.Socket
 	received uint64 // numbered messages the client has received
 	ack      uint64 // numbered messages we have received from it
 	reply    chan attachResult
@@ -184,7 +184,7 @@ type attachResult struct {
 
 // resumeAction hands a new connection to the session's own goroutine.
 type resumeAction struct {
-	conn     *websocket.Conn
+	conn     socket.Socket
 	received uint64
 	reply    chan resumeReply
 }
@@ -212,16 +212,16 @@ func parseResume(v interface{}) (string, uint64, bool) {
 	return secret, uint64(n), true
 }
 
-func refuseResume(conn *websocket.Conn, why string) {
+func refuseResume(conn socket.Socket, why string) {
 	conn.SetWriteDeadline(time.Now().Add(time.Second))
-	conn.WriteMessage(websocket.CloseMessage,
-		websocket.FormatCloseMessage(closeNoResume, why))
+	conn.WriteMessage(socket.CloseMessage,
+		socket.FormatCloseMessage(closeNoResume, why))
 	conn.Close()
 }
 
 // resumeClient serves a handshake asking to resume session m.Id.  The
 // connection is either handed over to that session or refused.
-func resumeClient(conn *websocket.Conn, addr net.Addr, m clientMessage) error {
+func resumeClient(conn socket.Socket, addr net.Addr, m clientMessage) error {
 	secret, received, ok := parseResume(m.Value)
 	var c *webClient
 	if ok {

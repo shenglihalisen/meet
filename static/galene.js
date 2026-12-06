@@ -12451,8 +12451,12 @@ async function serverConnect() {
         url = `ws${location.protocol === 'https:' ? 's' : ''}://${location.host}/ws`;
     }
 
+    // [Sozvon fork] The server knows whether its gateway accepts a websocket
+    // upgrade; when it does not, the same protocol runs over an event stream.
+    const transport = groupStatus.transport === 'sse' ? 'sse' : 'ws';
+
     try {
-        await serverConnection.connect(url);
+        await serverConnection.connect(url, transport);
     } catch(e) {
         console.error(e);
         if(reconnecting)

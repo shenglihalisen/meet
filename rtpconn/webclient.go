@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/leyvanah/sozvon/socket"
 	"github.com/pion/webrtc/v4"
 
 	"github.com/leyvanah/sozvon/authlimit"
@@ -36,7 +38,7 @@ func errorToWSCloseMessage(id string, err error) (*clientMessage, []byte) {
 	case *websocket.CloseError:
 		code = websocket.CloseNormalClosure
 	case group.ProtocolError:
-		code = websocket.CloseProtocolError
+		code = socket.CloseProtocolError
 		m = &clientMessage{
 			Type:       "usermessage",
 			Kind:       "error",
@@ -52,7 +54,7 @@ func errorToWSCloseMessage(id string, err error) (*clientMessage, []byte) {
 	default:
 		code = websocket.CloseInternalServerErr
 	}
-	return m, websocket.FormatCloseMessage(code, text)
+	return m, socket.FormatCloseMessage(code, text)
 }
 
 func isWSNormalError(err error) bool {
@@ -876,7 +878,7 @@ func (c *webClient) PushConn(g *group.Group, id string, up conn.Up, tracks []con
 	return nil
 }
 
-func readMessage(conn *websocket.Conn, m *clientMessage) error {
+func readMessage(conn socket.Socket, m *clientMessage) error {
 	err := conn.SetReadDeadline(time.Now().Add(15 * time.Second))
 	if err != nil {
 		return err
@@ -889,7 +891,7 @@ func readMessage(conn *websocket.Conn, m *clientMessage) error {
 const maxWSMessageSize = 1024 * 1024
 const protocolVersion = "2"
 
-func StartClient(conn *websocket.Conn, addr net.Addr) (err error) {
+func StartClient(conn socket.Socket, addr net.Addr) (err error) {
 	var m clientMessage
 
 	conn.SetReadLimit(maxWSMessageSize)
@@ -901,9 +903,9 @@ func StartClient(conn *websocket.Conn, addr net.Addr) (err error) {
 	}
 
 	if m.Type != "handshake" {
-		conn.WriteMessage(websocket.CloseMessage,
-			websocket.FormatCloseMessage(
-				websocket.CloseProtocolError,
+		conn.WriteMessage(socket.CloseMessage,
+			socket.FormatCloseMessage(
+				socket.CloseProtocolError,
 				"you must handshake first",
 			),
 		)
@@ -1037,7 +1039,7 @@ func addnew(v string, l []string) []string {
 
 var errClientDead = errors.New("client is dead")
 
-func clientLoop(c *webClient, ws *websocket.Conn, versionError bool) error {
+func clientLoop(c *webClient, ws socket.Socket, versionError bool) error {
 	// Sozvon: a resumed session reads from a new connection, so each
 	// reader is numbered and what an older one still delivers is dropped.
 	read := make(chan readResult, 1)
@@ -2568,7 +2570,7 @@ type readResult struct {
 	err error
 }
 
-func clientReader(conn *websocket.Conn, gen int, read chan<- readResult, done <-chan struct{}) {
+func clientReader(conn socket.Socket, gen int, read chan<- readResult, done <-chan struct{}) {
 	for {
 		var m clientMessage
 		err := conn.ReadJSON(&m)
@@ -2592,7 +2594,7 @@ func clientReader(conn *websocket.Conn, gen int, read chan<- readResult, done <-
 // resumable (Sozvon, see resume.go): numbered messages are kept for
 // replay, a failed connection is dropped, and what follows is kept until
 // the client comes back over a new connection received on attach.
-func clientWriter(conn *websocket.Conn, ch <-chan interface{}, done chan<- struct{}, attach <-chan attachRequest) {
+func clientWriter(conn socket.Socket, ch <-chan interface{}, done chan<- struct{}, attach <-chan attachRequest) {
 	var ring *replayRing
 	if attach != nil {
 		ring = newReplayRing()
@@ -2614,7 +2616,7 @@ func clientWriter(conn *websocket.Conn, ch <-chan interface{}, done chan<- struc
 			time.Now().Add(500 * time.Millisecond),
 		)
 		if err == nil {
-			err = conn.WriteMessage(websocket.TextMessage, b)
+			err = conn.WriteMessage(socket.TextMessage, b)
 		}
 		if err != nil {
 			if ring == nil {
@@ -2651,7 +2653,7 @@ func clientWriter(conn *websocket.Conn, ch <-chan interface{}, done chan<- struc
 						time.Now().Add(500 * time.Millisecond),
 					)
 					conn.WriteMessage(
-						websocket.CloseMessage,
+						socket.CloseMessage,
 						m.data,
 					)
 				}
