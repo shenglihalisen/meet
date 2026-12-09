@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <title>主播管理 - SOZVON</title>
+  <title>会议管理 - SOZVON</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" type="image/svg+xml" href="/theme/favicon.svg"/>
   <style>
@@ -82,15 +82,15 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>主播管理</h1>
-  <p class="sub">创建会议室、设置授权码与开放时间。观众不需要任何凭据即可观看。</p>
+  <h1>会议管理</h1>
+  <p class="sub">创建会议号、设置每日时段。参会者输入会议号即可进入，无需凭据。</p>
 
   <div class="card" id="logincard">
-    <h2>主播登录</h2>
+    <h2>主持人登录</h2>
     <label for="hostuser">账号</label>
-    <input id="hostuser" type="text" autocomplete="username" placeholder="主播账号"/>
+    <input id="hostuser" type="text" autocomplete="username" placeholder="主持人账号"/>
     <label for="hostpass">密码</label>
-    <input id="hostpass" type="password" autocomplete="current-password" placeholder="主播密码"/>
+    <input id="hostpass" type="password" autocomplete="current-password" placeholder="主持人密码"/>
     <button id="loginbtn">登录</button>
     <div class="msg" id="loginmsg"></div>
   </div>
@@ -112,7 +112,7 @@
           <input id="rdailyto" type="time"/>
         </div>
       </div>
-      <p class="hint">设置每日时段后，主播可随时进入，观众只能在时段内进入。</p>
+      <p class="hint">设置每日时段后，主持人可随时进入，参会者只能在时段内进入。</p>
       <div class="row">
         <div>
           <label for="rfrom">开放时间（可留空，预约用）</label>
@@ -188,7 +188,7 @@ async function login() {
         el('loginmsg').textContent = '';
         el('logincard').style.display = 'none';
         el('panel').style.display = '';
-        document.querySelector('h1').textContent = '主播管理 — ' + user;
+        document.querySelector('h1').textContent = '会议管理 — ' + user;
         await refreshRooms();
     } catch(e) {
         say('loginmsg', '无法连接服务器：' + e, false);
@@ -292,7 +292,7 @@ async function createRoom() {
             say('createmsg', `会议室「${name}」已更新。`, true);
             await refreshRooms();
         } else if(resp.status === 403 || resp.status === 401) {
-            say('createmsg', '没有权限：请确认已用主播账号登录。', false);
+            say('createmsg', '没有权限：请确认已用主持人账号登录。', false);
         } else {
             say('createmsg', '创建失败：' + resp.status + ' ' + (await resp.text()).slice(0, 120), false);
         }
@@ -319,7 +319,7 @@ try {
             if(resp.ok) {
                 el('logincard').style.display = 'none';
                 el('panel').style.display = '';
-                document.querySelector('h1').textContent = '主播管理 — ' + auth.user;
+                document.querySelector('h1').textContent = '会议管理 — ' + auth.user;
                 await refreshRooms();
             } else {
                 auth = null;

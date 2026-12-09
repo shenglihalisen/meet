@@ -33,6 +33,22 @@
         <button type="button" data-lang-option="en">EN</button>
         <button type="button" data-lang-option="zh">中文</button>
       </div>
+      <button type="button" id="admin-login-button" class="admin-entry"
+              data-i18n="home.adminLogin">主持人登录</button>
+    </div>
+
+    <div id="admin-login-panel" class="admin-panel invisible">
+      <form id="admin-login-form">
+        <label for="admin-user" data-i18n="login.username">用户名</label>
+        <input id="admin-user" type="text" autocomplete="username" required/>
+        <label for="admin-pass" data-i18n="login.password">密码</label>
+        <input id="admin-pass" type="password" autocomplete="current-password" required/>
+        <div class="admin-actions">
+          <button type="submit" class="btn btn-blue" data-i18n="home.adminLogin">主持人登录</button>
+          <button type="button" id="admin-login-cancel" class="btn btn-default" data-i18n="home.cancel">取消</button>
+        </div>
+        <p id="admin-login-error" class="msg err"></p>
+      </form>
     </div>
 
     <div class="home">

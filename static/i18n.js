@@ -14,6 +14,11 @@
     const translations = {
         en: {
             'home.roomPlaceholder': '8 digits, e.g. 20260101',
+            'home.adminLogin': 'Host sign in',
+            'home.manageMeetings': 'Manage meetings',
+            'home.cancel': 'Cancel',
+            'home.adminLoginFailed': 'Incorrect account or password.',
+            'home.adminLoginError': 'Sign-in failed: ',
             'home.openRoomNote': 'Once inside you can turn on your camera, microphone and screen sharing.',
             // Login / join
             'login.lobbyNote': 'This is a private room. Enter your name below and the host will let you in.',
@@ -27,7 +32,7 @@
             'login.enterNow': 'Join the meeting',
             'login.meetingEnded': "Today's meeting has ended.",
             'login.remember': 'Remember me on this device',
-            'login.operatorLogin': 'Log in as operator',
+            'login.operatorLogin': 'Host sign in',
             'login.rejoinAs': 'Join as',
             'login.rejoinOther': 'Log in with different credentials',
             'login.checkDevices': 'Check your devices:',
@@ -341,6 +346,11 @@
         },
         zh: {
             'home.roomPlaceholder': '8 位数字，例如：20260101',
+            'home.adminLogin': '主持人登录',
+            'home.manageMeetings': '管理会议',
+            'home.cancel': '取消',
+            'home.adminLoginFailed': '账号或密码错误。',
+            'home.adminLoginError': '登录失败：',
             'home.openRoomNote': '进入后即可开启摄像头、麦克风和屏幕共享。',
             'login.lobbyNote': '这是一个私密房间。在下方输入你的名字，主持人会让你进入。',
             'login.username': '用户名',
@@ -353,7 +363,7 @@
             'login.enterNow': '进入会议',
             'login.meetingEnded': '今天的会议已结束。',
             'login.remember': '在此设备上记住我',
-            'login.operatorLogin': '以主持人身份登录',
+            'login.operatorLogin': '主持人登录',
             'login.rejoinAs': '以以下身份加入',
             'login.rejoinOther': '使用其他凭据登录',
             'login.checkDevices': '检查你的设备：',

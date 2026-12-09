@@ -153,3 +153,75 @@ async function listPublicGroups() {
 
 
 listPublicGroups();
+
+// [Sozvon fork] The top-corner host login.  The management console uses a
+// signed cookie, so the browser sends it on the same-origin navigation with
+// no extra work from this page.  A signed-in host gets a direct "manage"
+// link; everybody else can only type a room number.
+(function() {
+    const button = document.getElementById('admin-login-button');
+    const panel = document.getElementById('admin-login-panel');
+    const form = document.getElementById('admin-login-form');
+    const cancel = document.getElementById('admin-login-cancel');
+    const error = document.getElementById('admin-login-error');
+    const user = document.getElementById('admin-user');
+    const pass = document.getElementById('admin-pass');
+    if(!button || !panel || !form)
+        return;
+
+    const t = key => window.Sozvon && Sozvon.i18n ? Sozvon.i18n.t(key) : '';
+
+    function showManage() {
+        button.textContent = t('home.manageMeetings') || '管理会议';
+        button.dataset.manage = '1';
+        panel.classList.add('invisible');
+    }
+    function showLogin() {
+        button.textContent = t('home.adminLogin') || '主持人登录';
+        delete button.dataset.manage;
+        panel.classList.add('invisible');
+    }
+
+    // The console sets an HttpOnly cookie, which this page cannot read.
+    // Ask the server instead; an invalid or expired cookie is simply
+    // ignored, so a guest sees the login button.
+    fetch('/galene-api/v0/.groups', {method: 'HEAD'})
+        .then(r => { if(r.ok) showManage(); else showLogin(); })
+        .catch(() => showLogin());
+
+    button.onclick = () => {
+        if(button.dataset.manage) {
+            location.href = '/host.html' + location.search;
+            return;
+        }
+        panel.classList.remove('invisible');
+        user.focus();
+    };
+    if(cancel)
+        cancel.onclick = () => panel.classList.add('invisible');
+
+    form.onsubmit = async e => {
+        e.preventDefault();
+        error.textContent = '';
+        try {
+            const resp = await fetch('/galene-api/v0/.login', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    username: user.value.trim(),
+                    password: pass.value,
+                }),
+            });
+            if(!resp.ok) {
+                error.textContent = resp.status === 401 ?
+                    (t('home.adminLoginFailed') || '账号或密码错误。') :
+                    (t('home.adminLoginError') || '登录失败：') + resp.status;
+                return;
+            }
+            pass.value = '';
+            showManage();
+        } catch(err) {
+            error.textContent = (t('home.adminLoginError') || '无法连接服务器：') + err;
+        }
+    };
+})();
