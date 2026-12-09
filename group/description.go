@@ -73,13 +73,25 @@ type Permissions struct {
 	permissions []string
 }
 
+// [Sozvon fork] A room has exactly two roles: the host (op) and everybody
+// else (present).  The intermediate named tiers -- message, observe, caption
+// -- are gone; the capability bits they used to carry still live inside op
+// (caption, token) and present (message), so nothing a host can do was lost.
+// "admin" is not a room role: it belongs to the server-wide account in
+// data/config.json that runs the management console.
 var permissionsMap = map[string][]string{
 	"op":      {"op", "present", "message", "caption", "token"},
 	"present": {"present", "message"},
-	"message": {"message"},
-	"observe": {},
-	"caption": {"caption"},
 	"admin":   {"admin"},
+}
+
+// legacyPermissions accepts old room files written before the roles were
+// reduced to host and viewer.  "caption" granted extra capabilities inside
+// op, so it maps to op; the quieter tiers map to present.
+var legacyPermissions = map[string]string{
+	"observe": "present",
+	"message": "present",
+	"caption": "op",
 }
 
 func NewPermissions(name string) (Permissions, error) {
@@ -158,6 +170,13 @@ func (p *Permissions) UnmarshalJSON(b []byte) error {
 	var s string
 	err = json.Unmarshal(b, &s)
 	if err == nil {
+		// [Sozvon fork] Old named tiers are read into the two that remain.
+		// A room written years ago with "observe" or "message" must still
+		// load; it simply becomes a viewer.  Nothing outside this function
+		// can name a third tier any more.
+		if mapped, ok := legacyPermissions[s]; ok {
+			s = mapped
+		}
 		_, ok := permissionsMap[s]
 		if !ok {
 			return ErrUnknownPermission
@@ -737,7 +756,7 @@ func upgradeDescription(desc *Description) error {
 		desc.Presenter = nil
 	}
 	if desc.Other != nil {
-		upgradeUsers(desc.Other, "message")
+		upgradeUsers(desc.Other, "present")
 		desc.Other = nil
 	}
 

@@ -45,7 +45,7 @@ func TestFormatPermissions(t *testing.T) {
 	tests := []struct{ j, v, p string }{
 		{`"op"`, "op", "[cmopt]"},
 		{`"present"`, "present", "[mp]"},
-		{`"observe"`, "observe", "[]"},
+		{`"present"`, "present", "[mp]"},
 		{`"admin"`, "admin", "[a]"},
 		{`["message", "present", "token"]`, "[mpt]", "[mpt]"},
 		{`[]`, "[]", "[]"},
@@ -118,9 +118,9 @@ func TestParsePermissions(t *testing.T) {
 			"op", "present", "message", "caption", "token",
 		}},
 		{"present", true, []string{"present", "message"}},
-		{"message", true, []string{"message"}},
-		{"observe", true, []string{}},
-		{"caption", true, []string{"caption"}},
+		{"message", true, nil},
+		{"observe", true, nil},
+		{"caption", true, nil},
 		{"admin", true, []string{"admin"}},
 		{"unknown", true, nil},
 	}

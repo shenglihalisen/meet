@@ -17,7 +17,7 @@ func TestMarshalUserDescription(t *testing.T) {
 		`{"password":"secret"}`,
 		`{"password":"secret","permissions":"present"}`,
 		`{"password":"secret","permissions":["present"]}`,
-		`{"password":{"type":"wildcard"},"permissions":"observe"}`,
+		`{"password":{"type":"wildcard"},"permissions":"present"}`,
 		`{"password":{"type":"wildcard"},"permissions":[]}`,
 	}
 
@@ -278,16 +278,16 @@ func testUser(t *testing.T, username string, wildcard bool) {
 	}
 
 	err = UpdateUser("test", username, wildcard, "", &UserDescription{
-		Permissions: Permissions{name: "observe"},
+		Permissions: Permissions{name: "present"},
 	})
 	if err != nil {
 		t.Errorf("UpdateUser: got %v", err)
 	}
 
 	user, token, err := GetSanitisedUser("test", username, wildcard)
-	if err != nil || token == "" || user.Permissions.name != "observe" {
+	if err != nil || token == "" || user.Permissions.name != "present" {
 		t.Errorf("GetDescription: got %v %v, expected %v %v",
-			err, user.Permissions.name, nil, "observe",
+			err, user.Permissions.name, nil, "present",
 		)
 	}
 

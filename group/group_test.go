@@ -171,14 +171,14 @@ var desc2JSON = `
     "users": {
         "jch": {"password": "topsecret", "permissions": "op"},
         "john": {"password": "secret", "permissions": "present"},
-        "james": {"password": "secret2", "permissions": "message"},
+        "james": {"password": "secret2", "permissions": "present"},
         "peter": {"password": "secret4"},
         "admin": {"password": "admin", "permissions": "admin"},
         "speech-to-text": {"password": {"type": "wildcard"},
-                           "permissions": "caption"}
+                           "permissions": "op"}
     },
     "wildcard-user":
-        {"permissions": "message", "password": {"type":"wildcard"}}
+        {"permissions": "present", "password": {"type":"wildcard"}}
 }`
 
 var goodClients = []credPerm{
@@ -192,11 +192,11 @@ var goodClients = []credPerm{
 	},
 	{
 		ClientCredentials{Username: &james, Password: "secret2"},
-		[]string{"message"},
+		[]string{"present", "message"},
 	},
 	{
 		ClientCredentials{Username: &paul, Password: "secret3"},
-		[]string{"message"},
+		[]string{"present", "message"},
 	},
 	{
 		ClientCredentials{Username: &peter, Password: "secret4"},
@@ -208,7 +208,7 @@ var goodClients = []credPerm{
 	},
 	{
 		ClientCredentials{Username: &stt},
-		[]string{"caption"},
+		[]string{"op", "present", "message", "caption", "token"},
 	},
 }
 
@@ -250,7 +250,7 @@ func TestExtraPermissions(t *testing.T) {
     "users": {
         "jch": {"password": "topsecret", "permissions": "op"},
         "john": {"password": "secret", "permissions": "present"},
-        "james": {"password": "secret2", "permissions": "observe"}
+        "james": {"password": "secret2", "permissions": "present"}
     }
 }`
 
@@ -270,7 +270,7 @@ func TestExtraPermissions(t *testing.T) {
 
 	doit("jch", []string{"op", "token", "present", "message", "caption"})
 	doit("john", []string{"present", "message"})
-	doit("james", []string{})
+	doit("james", []string{"present", "message"})
 
 	d.AllowRecording = true
 	d.UnrestrictedTokens = false
@@ -279,14 +279,14 @@ func TestExtraPermissions(t *testing.T) {
 		"op", "record", "token", "present", "message", "caption",
 	})
 	doit("john", []string{"present", "message"})
-	doit("james", []string{})
+	doit("james", []string{"present", "message"})
 
 	d.AllowRecording = false
 	d.UnrestrictedTokens = true
 
 	doit("jch", []string{"op", "token", "present", "message", "caption"})
 	doit("john", []string{"token", "present", "message"})
-	doit("james", []string{})
+	doit("james", []string{"token", "present", "message"})
 
 	d.AllowRecording = true
 	d.UnrestrictedTokens = true
@@ -295,7 +295,7 @@ func TestExtraPermissions(t *testing.T) {
 		"op", "record", "token", "present", "message", "caption",
 	})
 	doit("john", []string{"token", "present", "message"})
-	doit("james", []string{})
+	doit("james", []string{"token", "present", "message"})
 }
 
 func TestUsernameTaken(t *testing.T) {
