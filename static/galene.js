@@ -6684,6 +6684,10 @@ function resizePeers() {
     // Window resize can call this method too early
     if (!serverConnection)
         return;
+    // [Sozvon fork] While the host is spotlighting one video, the normal
+    // grid/speaker geometry must not fight the full-stage CSS.
+    if (document.getElementById('peers')?.classList.contains('spotlight'))
+        return;
     // the shape we show a sender's picture in may have changed (Sozvon)
     scheduleViewReport();
     let up = Object.keys(serverConnection.up).length;
@@ -7018,6 +7022,16 @@ function userMenu(elt) {
         }
         if(serverConnection.permissions.indexOf('present') >= 0 && canFile())
             items.push({label: Sozvon.i18n.t('menu.broadcastFile'), onClick: presentFile});
+        if(serverConnection.permissions.indexOf('op') >= 0) {
+            const label = spotlightId === serverConnection.id ?
+                'menu.spotlightStop' : 'menu.spotlightSelf';
+            items.push({label: Sozvon.i18n.t(label), onClick: () => {
+                serverConnection.userAction(
+                    spotlightId === serverConnection.id ? 'unspotlight' : 'spotlight',
+                    serverConnection.id,
+                );
+            }});
+        }
         items.push({label: Sozvon.i18n.t('menu.restartMedia'), onClick: renegotiateStreams});
     } else {
         items.push({label: Sozvon.i18n.t('menu.sendFile'), onClick: () => {
@@ -7035,6 +7049,12 @@ function userMenu(elt) {
                 }});
             items.push({label: Sozvon.i18n.t('menu.mute'), onClick: () => {
                 serverConnection.userMessage('mute', id);
+            }});
+            items.push({label: Sozvon.i18n.t(spotlightId === id ?
+                    'menu.spotlightStop' : 'menu.spotlightUser'), onClick: () => {
+                serverConnection.userAction(
+                    spotlightId === id ? 'unspotlight' : 'spotlight', id,
+                );
             }});
             items.push({label: Sozvon.i18n.t('menu.kick'), onClick: () => {
                 serverConnection.userAction('kick', id);
@@ -8900,8 +8920,36 @@ function gotFileTransferEvent(state, data) {
  * @param {string} error
  * @param {any} message
  */
+// [Sozvon fork] The host can point everybody at one video.  The server
+// keeps the target for people who join later, so a message here is always
+// the complete state: an empty value clears it.
+let spotlightId = null;
+
+function applySpotlight(id) {
+    spotlightId = id || null;
+    const peers = document.getElementById('peers');
+    if(!peers)
+        return;
+    if(spotlightId) {
+        peers.classList.add('spotlight');
+        peers.querySelectorAll('.peer').forEach(tile => {
+            tile.classList.toggle('spotlighted', tile.id === 'peer-' + spotlightId ||
+                                   tile.dataset.peerId === spotlightId);
+        });
+    } else {
+        peers.classList.remove('spotlight');
+        peers.querySelectorAll('.peer').forEach(tile =>
+            tile.classList.remove('spotlighted'));
+    }
+    if(typeof resizePeers === 'function')
+        resizePeers();
+}
+
 function gotUserMessage(id, dest, username, time, privileged, kind, error, message) {
     switch(kind) {
+    case 'sozvon-spotlight':
+        applySpotlight(typeof message === 'string' ? message : '');
+        return;
     case 'sozvon-bitrate':
         if(id && id !== serverConnection.id)
             gotBitrateRequest(id, message);

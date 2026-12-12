@@ -5084,3 +5084,29 @@ body:not(.nav-hidden) .peer-remote .conn-quality {
 .schedule-modal-card h2 { margin: 0 0 20px 0; font-size: 1.25rem; color: #fff; }
 /* display:grid above would otherwise beat the generic .invisible rule. */
 .schedule-modal.invisible { display: none; }
+
+/* [Sozvon fork] Host spotlight: one video fills the stage for everybody.
+   The other tiles stay in the DOM (their media keeps flowing) but are taken
+   out of view; unspotlight simply removes the class and the normal grid or
+   speaker layout takes over again. */
+#peers.spotlight {
+    display: block;
+    position: relative;
+    height: 100%;
+}
+#peers.spotlight .peer {
+    display: none !important;
+    position: absolute;
+    inset: 0;
+    width: 100% !important;
+    height: 100% !important;
+    margin: 0 !important;
+}
+#peers.spotlight .peer.spotlighted {
+    display: block !important;
+}
+#peers.spotlight .peer.spotlighted .media {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}

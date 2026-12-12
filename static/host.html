@@ -5,40 +5,29 @@
   <title>会议管理 - SOZVON</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" type="image/svg+xml" href="/theme/favicon.svg"/>
+  <link rel="stylesheet" href="/common.css"/>
+  <link rel="stylesheet" href="/theme/theme.css"/>
+  <script src="/theme-init.js"></script>
   <style>
-    :root {
-      --bg: #12141a;
-      --card: #1b1f28;
-      --border: #2a303c;
-      --text: #e7eaf0;
-      --muted: #8b93a5;
-      --accent: #3b82f6;
-      --ok: #22c55e;
-      --err: #ef4444;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      background: var(--bg);
-      color: var(--text);
-      font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
-      padding: 32px 20px;
-      min-height: 100vh;
-    }
+    /* [Sozvon fork] Layout only.  Colours, type and surfaces come from
+       common.css and the deployment theme, so this page follows the same
+       light/dark choice as the landing page and the call. */
+    body { padding: 32px 20px; }
     .wrap { max-width: 860px; margin: 0 auto; }
     h1 { font-size: 22px; font-weight: 600; margin-bottom: 6px; }
-    .sub { color: var(--muted); font-size: 14px; margin-bottom: 28px; }
+    .sub { color: var(--text-2); font-size: 14px; margin-bottom: 28px; }
     .card {
-      background: var(--card);
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 14px;
       padding: 22px;
       margin-bottom: 20px;
     }
     .card h2 { font-size: 16px; font-weight: 600; margin-bottom: 16px; }
-    label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+    label { display: block; font-size: 13px; color: var(--text-2); margin-bottom: 6px; }
     input {
       width: 100%;
-      background: #141821;
+      background: var(--surface-2);
       border: 1px solid var(--border);
       border-radius: 9px;
       color: var(--text);
@@ -52,7 +41,7 @@
     .row > div { flex: 1; }
     button {
       background: var(--accent);
-      color: #fff;
+      color: var(--accent-contrast);
       border: 0;
       border-radius: 9px;
       padding: 11px 22px;
@@ -61,23 +50,27 @@
       cursor: pointer;
     }
     button:disabled { opacity: .5; cursor: default; }
-    button.ghost { background: transparent; border: 1px solid var(--border); color: var(--text); }
+    button.ghost {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
     .msg { font-size: 13px; margin-top: 12px; min-height: 20px; }
-    .msg.ok { color: var(--ok); }
-    .msg.err { color: var(--err); }
+    .msg.ok { color: var(--text); }
+    .msg.err { color: var(--danger); }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-weight: 500; }
-    .empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
+    th { color: var(--text-2); font-weight: 500; }
+    .empty { color: var(--text-2); font-size: 13px; padding: 8px 0; }
     .tag {
       display: inline-block;
       font-size: 11px;
       padding: 2px 8px;
       border-radius: 20px;
-      background: #23304a;
-      color: #93b4f5;
+      background: var(--surface-3);
+      color: var(--text-2);
     }
-    .tag.legacy { background: #3a3020; color: #d7b06a; }
+    .tag.legacy { background: var(--surface-3); color: var(--text-3); }
   </style>
 </head>
 <body>

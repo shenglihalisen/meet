@@ -190,6 +190,29 @@ type clientMessage struct {
 	RTCConfiguration *webrtc.Configuration    `json:"rtcConfiguration,omitempty"`
 }
 
+// [Sozvon fork] Spotlight is room-wide state.  A broadcast reaches the
+// people who are present now; somebody who joins later still needs to know
+// who everybody is looking at, so the target is kept here until it is
+// cleared or the server restarts.
+var spotlightMu sync.Mutex
+var spotlights = make(map[string]string)
+
+func setSpotlight(group, target string) {
+	spotlightMu.Lock()
+	defer spotlightMu.Unlock()
+	if target == "" {
+		delete(spotlights, group)
+	} else {
+		spotlights[group] = target
+	}
+}
+
+func getSpotlight(group string) string {
+	spotlightMu.Lock()
+	defer spotlightMu.Unlock()
+	return spotlights[group]
+}
+
 func serverHandshake() clientMessage {
 	return clientMessage{
 		Type:           "handshake",
@@ -1732,6 +1755,14 @@ func handleClientMessage(c *webClient, m clientMessage) error {
 		c.group = g
 		c.knocking = nil
 		connLogf("c=%v joined", connTag(c.id))
+		if target := getSpotlight(g.Name()); target != "" {
+			c.write(clientMessage{
+				Type:       "usermessage",
+				Kind:       "sozvon-spotlight",
+				Value:      target,
+				Privileged: true,
+			})
+		}
 	case "request":
 		requested, err := parseRequested(m.Request)
 		if err != nil {
@@ -2376,6 +2407,40 @@ func handleClientMessage(c *webClient, m clientMessage) error {
 			err := g.Deny(m.Dest)
 			if err != nil {
 				return c.error(err)
+			}
+		// [Sozvon fork] Spotlight: the host pushes one participant's video
+		// to everybody.  It is a room-wide state, not a per-viewer setting,
+		// so a broadcast reaches late joiners only if they ask -- the client
+		// keeps the last announcement in memory and re-applies it after its
+		// own join.  Dest is empty to clear.
+		case "spotlight", "unspotlight":
+			if !slices.Contains(c.permissions, "op") {
+				return c.error(group.UserError("not authorised"))
+			}
+			target := ""
+			if m.Kind == "spotlight" {
+				target = m.Dest
+				if target == "" {
+					return c.error(group.UserError(
+						"no target for spotlight",
+					))
+				}
+				t := g.GetClient(target)
+				if t == nil {
+					return c.error(group.UserError(
+						"client not found",
+					))
+				}
+			}
+			mm := clientMessage{
+				Type:       "usermessage",
+				Kind:       "sozvon-spotlight",
+				Value:      target,
+				Privileged: true,
+			}
+			setSpotlight(g.Name(), target)
+			if err := broadcast(g.GetClients(nil), mm); err != nil {
+				log.Printf("broadcast(spotlight): %v", err)
 			}
 		case "setdata":
 			if m.Dest != c.Id() {
