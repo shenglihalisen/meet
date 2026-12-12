@@ -3910,24 +3910,61 @@ async function getChosenMedia(constraints) {
         }
         return copy;
     };
+    // [Sozvon fork] Virtual cameras (OBS, ManyCam, Snap Camera) advertise a
+    // device id but often refuse the exact-id request together with the
+    // size and frame-rate hints we add for real cameras.  Try three shapes
+    // before giving up: as asked; the same device with no format hints;
+    // then whatever device the browser defaults to.  A permission denial
+    // is a real error and is never disguised as a fallback.
     let md = navigator.mediaDevices;
+    let denied = e => e && (e.name === 'NotAllowedError' ||
+                            e.name === 'SecurityError');
+    let videoOnly = c => !!(c && typeof c === 'object');
+
+    if(!chosen || (!constraints.video && !constraints.audio)) {
+        return await md.getUserMedia(constraints);
+    }
+
+    let firstError = null;
     try {
         return await md.getUserMedia({
             audio: device(constraints.audio, true),
             video: device(constraints.video, true),
         });
     } catch(e) {
-        // Missing, not refused or busy: those are errors the caller reports.
-        if(!chosen || !e ||
-           (e.name !== 'OverconstrainedError' && e.name !== 'NotFoundError'))
+        if(denied(e))
+            throw e;
+        firstError = e;
+    }
+
+    // Keep the chosen device, drop only the format hints.
+    let plain = {
+        audio: constraints.audio ? {deviceId: constraints.audio.deviceId} : false,
+        video: videoOnly(constraints.video) ?
+            {deviceId: constraints.video.deviceId} : constraints.video,
+    };
+    try {
+        let stream = await md.getUserMedia(plain);
+        displayWarning(Sozvon.i18n.t('toast.deviceFallbackFormat'));
+        return stream;
+    } catch(e) {
+        if(denied(e))
             throw e;
     }
-    let stream = await md.getUserMedia({
-        audio: device(constraints.audio, false),
-        video: device(constraints.video, false),
-    });
-    displayWarning(Sozvon.i18n.t('toast.deviceFallback'));
-    return stream;
+
+    // Finally the browser default.
+    try {
+        let stream = await md.getUserMedia({
+            audio: device(constraints.audio, false),
+            video: device(constraints.video, false),
+        });
+        displayWarning(Sozvon.i18n.t('toast.deviceFallback'));
+        return stream;
+    } catch(e) {
+        // Report the first, most specific failure; the later ones are just
+        // the same problem seen through a narrower request.
+        throw firstError || e;
+    }
 }
 
 /**
@@ -7000,6 +7037,12 @@ function userMenu(elt) {
     if(!user)
         throw new Error("Couldn't find user")
     let items = [];
+    // [Sozvon fork] Watching is a local choice: every participant may pick
+    // whose picture fills their own stage, whatever the host has chosen as
+    // the room default.
+    items.push({label: Sozvon.i18n.t('menu.watchOnly'), onClick: () => {
+        setSpotlightOverride(id);
+    }});
     if(id === serverConnection.id) {
         let mydata = serverConnection.users[serverConnection.id].data;
         if(mydata['raisehand'])
@@ -8924,25 +8967,58 @@ function gotFileTransferEvent(state, data) {
 // keeps the target for people who join later, so a message here is always
 // the complete state: an empty value clears it.
 let spotlightId = null;
+// [Sozvon fork] The host's choice is the default stage, not a cage: a viewer
+// may pick somebody else locally.  This holds that local override; clearing
+// it returns everybody to the host's target.
+let spotlightOverride = null;
 
 function applySpotlight(id) {
     spotlightId = id || null;
+    if(spotlightOverride && spotlightOverride !== spotlightId &&
+       !document.getElementById('peer-' + spotlightOverride))
+        spotlightOverride = null;
+    renderSpotlight();
+}
+
+function renderSpotlight() {
+    const active = spotlightOverride || spotlightId;
     const peers = document.getElementById('peers');
     if(!peers)
         return;
-    if(spotlightId) {
+    if(active) {
         peers.classList.add('spotlight');
         peers.querySelectorAll('.peer').forEach(tile => {
-            tile.classList.toggle('spotlighted', tile.id === 'peer-' + spotlightId ||
-                                   tile.dataset.peerId === spotlightId);
+            tile.classList.toggle('spotlighted',
+                tile.id === 'peer-' + active || tile.dataset.peerId === active);
         });
     } else {
         peers.classList.remove('spotlight');
         peers.querySelectorAll('.peer').forEach(tile =>
             tile.classList.remove('spotlighted'));
     }
+    updateSpotlightMenu();
     if(typeof resizePeers === 'function')
         resizePeers();
+}
+
+function setSpotlightOverride(id) {
+    spotlightOverride = id || null;
+    renderSpotlight();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const back = document.getElementById('spotlight-back');
+    if(back)
+        back.onclick = () => setSpotlightOverride(null);
+});
+
+function updateSpotlightMenu() {
+    const box = document.getElementById('spotlight-back');
+    if(!box)
+        return;
+    const show = !!(spotlightId && spotlightOverride &&
+                    spotlightOverride !== spotlightId);
+    box.classList.toggle('invisible', !show);
 }
 
 function gotUserMessage(id, dest, username, time, privileged, kind, error, message) {

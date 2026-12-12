@@ -5110,3 +5110,18 @@ body:not(.nav-hidden) .peer-remote .conn-quality {
     height: 100%;
     object-fit: contain;
 }
+
+.spotlight-back {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 5;
+    padding: 7px 14px;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    background: var(--surface-2);
+    color: var(--text);
+    cursor: pointer;
+    font-size: 13px;
+}
+.spotlight-back:hover { border-color: var(--accent); }
