@@ -206,6 +206,7 @@ func spotlightDir() string {
 	return filepath.Join(group.DataDirectory, "spotlight")
 }
 
+// loadSpotlights must be called with spotlightMu held.
 func loadSpotlights() {
 	if spotlightLoaded || group.DataDirectory == "" {
 		return
@@ -234,6 +235,20 @@ func loadSpotlights() {
 	}
 }
 
+// spotlightFile maps a room name to a file below the spotlight directory.
+// Room names are normally digits, but subgroup names contain slashes; never
+// let one escape the directory we were given.
+func spotlightFile(name string) string {
+	safe := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' ||
+			r >= '0' && r <= '9' || r == '-' || r == '_' {
+			return r
+		}
+		return '_'
+	}, name)
+	return filepath.Join(spotlightDir(), safe+".json")
+}
+
 func setSpotlight(name, target, by string) {
 	spotlightMu.Lock()
 	defer spotlightMu.Unlock()
@@ -253,7 +268,7 @@ func setSpotlight(name, target, by string) {
 		return
 	}
 	if target == "" {
-		if err := os.Remove(filepath.Join(dir, name+".json")); err != nil &&
+		if err := os.Remove(spotlightFile(name)); err != nil &&
 			!errors.Is(err, os.ErrNotExist) {
 			log.Printf("clear spotlight: %v", err)
 		}
@@ -266,7 +281,7 @@ func setSpotlight(name, target, by string) {
 	if err != nil {
 		return
 	}
-	if err := os.WriteFile(filepath.Join(dir, name+".json"), b, 0600); err != nil {
+	if err := os.WriteFile(spotlightFile(name), b, 0600); err != nil {
 		log.Printf("save spotlight: %v", err)
 	}
 }

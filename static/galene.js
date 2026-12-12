@@ -3973,7 +3973,12 @@ async function getChosenMedia(constraints) {
                 continue;
             try {
                 let stream = await md.getUserMedia({
-                    audio: device(constraints.audio, false),
+                    // Keep the microphone the user picked: dropping to the
+                    // default here would fail if that default is the same
+                    // busy device, making every fallback attempt useless.
+                    audio: videoOnly(constraints.audio) ?
+                        {deviceId: constraints.audio.deviceId} :
+                        constraints.audio,
                     video: {deviceId: {exact: d.deviceId}},
                 });
                 displayWarning(Sozvon.i18n.t('toast.deviceFallbackOther',
@@ -6754,9 +6759,20 @@ function resizePeers() {
     if (!serverConnection)
         return;
     // [Sozvon fork] While the host is spotlighting one video, the normal
-    // grid/speaker geometry must not fight the full-stage CSS.
-    if (document.getElementById('peers')?.classList.contains('spotlight'))
+    // grid/speaker geometry must not fight the full-stage CSS.  Person tiles
+    // still need to be created, though: somebody who joins after the host
+    // pressed the button must get a tile that the spotlight CSS can show.
+    if (document.getElementById('peers')?.classList.contains('spotlight')) {
+        syncPersonTiles();
+        const active = spotlightOverride || spotlightId;
+        const peers = document.getElementById('peers');
+        if(peers && active)
+            peers.querySelectorAll('.peer').forEach(tile =>
+                tile.classList.toggle('spotlighted',
+                    tile.id === 'peer-' + active ||
+                    tile.dataset.peerId === active));
         return;
+    }
     // the shape we show a sender's picture in may have changed (Sozvon)
     scheduleViewReport();
     let up = Object.keys(serverConnection.up).length;
