@@ -3955,6 +3955,37 @@ async function getChosenMedia(constraints) {
             throw e;
     }
 
+    // [Sozvon fork] The browser default is often a laptop webcam already
+    // held by another program, so falling straight back to it fails with
+    // NotReadableError even though another camera (an OBS virtual camera)
+    // is free.  Walk the other devices listed for this kind, skipping the
+    // one we already tried, before giving up on the default.
+    let videoDevice = videoOnly(constraints.video) ?
+        constraints.video.deviceId : null;
+    if(videoDevice) {
+        let devices = [];
+        try {
+            devices = await md.enumerateDevices();
+        } catch(e) { /* fall through to the default */ }
+        for(const d of devices) {
+            if(d.kind !== 'videoinput' || !d.deviceId ||
+               d.deviceId === videoDevice)
+                continue;
+            try {
+                let stream = await md.getUserMedia({
+                    audio: device(constraints.audio, false),
+                    video: {deviceId: {exact: d.deviceId}},
+                });
+                displayWarning(Sozvon.i18n.t('toast.deviceFallbackOther',
+                                             {device: d.label || 'camera'}));
+                return stream;
+            } catch(e) {
+                if(denied(e))
+                    throw e;
+            }
+        }
+    }
+
     // Finally the browser default.
     try {
         let stream = await md.getUserMedia({
@@ -3964,8 +3995,6 @@ async function getChosenMedia(constraints) {
         displayWarning(Sozvon.i18n.t('toast.deviceFallback'));
         return stream;
     } catch(e) {
-        // Report the first, most specific failure; the later ones are just
-        // the same problem seen through a narrower request.
         throw firstError || e;
     }
 }

@@ -293,6 +293,7 @@
             'toast.micReconnecting': 'The microphone dropped out — reconnecting it…',
             'toast.deviceFallback': 'The chosen camera or microphone is not available, so the default one is used.',
             'toast.deviceFallbackFormat': 'The camera was opened without the requested resolution or frame rate.',
+            'toast.deviceFallbackOther': 'The chosen camera was unavailable, so {device} is used instead.',
             'toast.micBack': 'The microphone is back.',
             'toast.enableHint': 'Use the camera or microphone buttons to start.',
             // Refused camera or microphone (media-help.js)
@@ -610,6 +611,7 @@
             'toast.micReconnecting': '麦克风断开——正在重新连接…',
             'toast.deviceFallback': '所选摄像头或麦克风不可用，已使用默认设备。',
             'toast.deviceFallbackFormat': '已打开摄像头，但未能应用请求的分辨率或帧率。',
+            'toast.deviceFallbackOther': '所选摄像头不可用，已改用 {device}。',
             'toast.micBack': '麦克风已恢复。',
             'toast.enableHint': '使用摄像头或麦克风按钮启动。',
             'mediaHelp.title.audio': '无法访问麦克风',
