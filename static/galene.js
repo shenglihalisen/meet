@@ -2565,8 +2565,11 @@ function captureCanBeCut(settings) {
  * @returns {MediaTrackConstraints}
  */
 function plainCaptureSize() {
-    return {aspectRatio: {ideal: 4/3},
-            width: {ideal: 640}, height: {ideal: 480}};
+    // [Sozvon fork] Full 16:9 picture, no cropping.  These are ideal, not
+    // exact, so a webcam or virtual camera that cannot do 1080p still opens
+    // at the best size it has; it simply gets fewer pixels, never a cut edge.
+    return {aspectRatio: {ideal: 16/9},
+            width: {ideal: 1920}, height: {ideal: 1080}};
 }
 
 /**
