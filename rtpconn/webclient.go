@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -192,26 +193,101 @@ type clientMessage struct {
 
 // [Sozvon fork] Spotlight is room-wide state.  A broadcast reaches the
 // people who are present now; somebody who joins later still needs to know
-// who everybody is looking at, so the target is kept here until it is
-// cleared or the server restarts.
+// who everybody is looking at.  The target is kept in memory and mirrored
+// to data/spotlight/<room>.json so a server restart does not silently put
+// everybody back in the grid.
 var spotlightMu sync.Mutex
 var spotlights = make(map[string]string)
+var spotlightLoaded bool
 
-func setSpotlight(group, target string) {
-	spotlightMu.Lock()
-	defer spotlightMu.Unlock()
-	if target == "" {
-		delete(spotlights, group)
-	} else {
-		spotlights[group] = target
+// spotlightDir is resolved on first use: group.DataDirectory comes from a
+// command-line flag, so it is still empty when package init runs.
+func spotlightDir() string {
+	return filepath.Join(group.DataDirectory, "spotlight")
+}
+
+func loadSpotlights() {
+	if spotlightLoaded || group.DataDirectory == "" {
+		return
+	}
+	spotlightLoaded = true
+	files, err := os.ReadDir(spotlightDir())
+	if err != nil {
+		return
+	}
+	for _, f := range files {
+		if f.IsDir() || !strings.HasSuffix(f.Name(), ".json") {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(spotlightDir(), f.Name()))
+		if err != nil {
+			continue
+		}
+		var v struct {
+			Target string `json:"target"`
+			By     string `json:"by"`
+		}
+		if json.Unmarshal(b, &v) == nil && v.Target != "" {
+			spotlights[strings.TrimSuffix(f.Name(), ".json")] = v.Target
+			spotlightBy[strings.TrimSuffix(f.Name(), ".json")] = v.By
+		}
 	}
 }
 
-func getSpotlight(group string) string {
+func setSpotlight(name, target, by string) {
 	spotlightMu.Lock()
 	defer spotlightMu.Unlock()
-	return spotlights[group]
+	if target == "" {
+		delete(spotlights, name)
+		delete(spotlightBy, name)
+	} else {
+		spotlights[name] = target
+		spotlightBy[name] = by
+	}
+	if group.DataDirectory == "" {
+		return
+	}
+	dir := spotlightDir()
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		log.Printf("spotlight directory: %v", err)
+		return
+	}
+	if target == "" {
+		if err := os.Remove(filepath.Join(dir, name+".json")); err != nil &&
+			!errors.Is(err, os.ErrNotExist) {
+			log.Printf("clear spotlight: %v", err)
+		}
+		return
+	}
+	b, err := json.Marshal(struct {
+		Target string `json:"target"`
+		By     string `json:"by"`
+	}{target, by})
+	if err != nil {
+		return
+	}
+	if err := os.WriteFile(filepath.Join(dir, name+".json"), b, 0600); err != nil {
+		log.Printf("save spotlight: %v", err)
+	}
 }
+
+func getSpotlight(name string) string {
+	spotlightMu.Lock()
+	defer spotlightMu.Unlock()
+	loadSpotlights()
+	return spotlights[name]
+}
+
+// whoSpotlighted is only for the UI hint; an empty string means the host
+// who set it is no longer recorded (older state files).
+func whoSpotlighted(name string) string {
+	spotlightMu.Lock()
+	defer spotlightMu.Unlock()
+	loadSpotlights()
+	return spotlightBy[name]
+}
+
+var spotlightBy = make(map[string]string)
 
 func serverHandshake() clientMessage {
 	return clientMessage{
@@ -1759,7 +1835,9 @@ func handleClientMessage(c *webClient, m clientMessage) error {
 			c.write(clientMessage{
 				Type:       "usermessage",
 				Kind:       "sozvon-spotlight",
-				Value:      target,
+				Value: map[string]string{
+					"target": target, "by": whoSpotlighted(g.Name()),
+				},
 				Privileged: true,
 			})
 		}
@@ -2435,10 +2513,12 @@ func handleClientMessage(c *webClient, m clientMessage) error {
 			mm := clientMessage{
 				Type:       "usermessage",
 				Kind:       "sozvon-spotlight",
-				Value:      target,
+				Value:      map[string]string{
+					"target": target, "by": c.Username(),
+				},
 				Privileged: true,
 			}
-			setSpotlight(g.Name(), target)
+			setSpotlight(g.Name(), target, c.Username())
 			if err := broadcast(g.GetClients(nil), mm); err != nil {
 				log.Printf("broadcast(spotlight): %v", err)
 			}

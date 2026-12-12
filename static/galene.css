@@ -5125,3 +5125,15 @@ body:not(.nav-hidden) .peer-remote .conn-quality {
     font-size: 13px;
 }
 .spotlight-back:hover { border-color: var(--accent); }
+
+.spotlight-by {
+    position: absolute;
+    top: 16px;
+    left: 16px;
+    z-index: 5;
+    padding: 6px 12px;
+    border-radius: 16px;
+    background: var(--surface-2);
+    color: var(--text-2);
+    font-size: 12px;
+}

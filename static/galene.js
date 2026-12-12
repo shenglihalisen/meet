@@ -9004,6 +9004,14 @@ function renderSpotlight() {
         resizePeers();
 }
 
+function updateSpotlightBy(by) {
+    const box = document.getElementById('spotlight-by');
+    if(!box)
+        return;
+    box.textContent = by ? Sozvon.i18n.t('menu.spotlightBy', {host: by}) : '';
+    box.classList.toggle('invisible', !by);
+}
+
 function setSpotlightOverride(id) {
     spotlightOverride = id || null;
     renderSpotlight();
@@ -9026,9 +9034,17 @@ function updateSpotlightMenu() {
 
 function gotUserMessage(id, dest, username, time, privileged, kind, error, message) {
     switch(kind) {
-    case 'sozvon-spotlight':
-        applySpotlight(typeof message === 'string' ? message : '');
+    case 'sozvon-spotlight': {
+        // Older servers sent the target as a bare string; current ones send
+        // {target, by} so the stage can say which host chose it.
+        const target = typeof message === 'string' ? message :
+                       (message && message.target) || '';
+        const by = typeof message === 'string' ? '' :
+                   (message && message.by) || '';
+        applySpotlight(target);
+        updateSpotlightBy(by);
         return;
+    }
     case 'sozvon-bitrate':
         if(id && id !== serverConnection.id)
             gotBitrateRequest(id, message);
