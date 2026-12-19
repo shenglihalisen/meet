@@ -368,23 +368,7 @@ func TestLobbyKnockIntoFullRoom(t *testing.T) {
 			},
 			want: ErrGroupOneOnOne,
 		},
-		{
-			name: "require-e2ee",
-			conf: `{
-				"lobby": true,
-				"e2ee": true,
-				"require-e2ee": true,
-				"users": {"boss": {"password": "oppass", "permissions": "op"}},
-				"wildcard-user": {
-					"password": {"type": "wildcard"},
-					"permissions": "present"
-				}
-			}`,
-			fill: func(t *testing.T, g *Group) {
-				admitGuest(t, g, &fakeClient{id: "guest-0"}, "first")
-			},
-			want: ErrGroupE2EEFull,
-		},
+
 	}
 
 	for _, tt := range tests {

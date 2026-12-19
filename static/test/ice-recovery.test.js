@@ -35,13 +35,6 @@ test('staying disconnected gets a restart, long before "failed"', () => {
     assert.ok(r.DISCONNECTED_FOR < 20000);
 });
 
-test('it waits longer than the UDP fallback, which restarts on its own',
-     () => {
-    const f = require('../turn-fallback.js');
-    // turn-fallback.js is polled every 2 s
-    assert.ok(r.DISCONNECTED_FOR >= f.DISCONNECTED_FOR + 2000);
-});
-
 test('after a resume, a connection that is down is restarted at once', () => {
     const rec = new r.Recovery();
     rec.update('u', 'connected', 0);

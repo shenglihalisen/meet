@@ -89,3 +89,11 @@ CLAUDE.md
 # a sync folder).  Session notes and decision logs -- working material, not
 # project documentation, and the repository is public.
 /context/
+
+# Embedded frp config (contains credentials)
+/frpc.toml
+/frpembed/frpc_embedded.toml
+
+# Launcher build output and its local credentials
+/sozvon-launcher.exe
+/sozvon-launcher.json

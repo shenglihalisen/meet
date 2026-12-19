@@ -242,8 +242,6 @@ function ServerConnection() {
      * @type{(this: ServerConnection) => void}
      */
     this.onresumed = null;
-    /** @type{(this: ServerConnection, id: string, counts: Object) => void} */
-    this.onaudioprobe = null;
     /** @type{(this: ServerConnection, id: string, probe: number) => void} */
     this.onsendertiming = null;
     /**
@@ -252,14 +250,6 @@ function ServerConnection() {
      * @type{(this: ServerConnection, code: number, reason: string) => void}
      */
     this.onclose = null;
-    /**
-     * onpeerconnection is called before we establish a new peer connection.
-     * It may either return null, or a new RTCConfiguration that overrides
-     * the value obtained from the server.
-     *
-     * @type{(this: ServerConnection) => RTCConfiguration}
-     */
-    this.onpeerconnection = null;
     /**
      * onuser is called whenever a user in the group changes.  The users
      * array has already been updated.
@@ -300,12 +290,6 @@ function ServerConnection() {
      * @type{(this: ServerConnection, stream: Stream) => void}
      */
     this.ondownstream = null;
-    /**
-     * onchat is called whenever a new chat message is received.
-     *
-     * @type {(this: ServerConnection, id: string, source: string, dest: string, username: string, time: Date, privileged: boolean, history: boolean, kind: string, message: string) => void}
-     */
-    this.onchat = null;
     /**
      * onusermessage is called when an application-specific message is
      * received.  Id is null when the message originated at the server,
@@ -697,10 +681,6 @@ ServerConnection.prototype.connect = function(url, transport) {
             if(typeof m.value === 'string')
                 sc.network = m.value;
             break;
-        case 'sozvon-audio-probe':
-            if(sc.onaudioprobe)
-                sc.onaudioprobe.call(sc, m.id, m.value);
-            break;
         case 'sozvon-sender-timing':
             if(sc.onsendertiming)
                 sc.onsendertiming.call(sc, m.id, m.value);
@@ -835,15 +815,6 @@ ServerConnection.prototype.connect = function(url, transport) {
             }
             if(sc.onuser)
                 sc.onuser.call(sc, m.id, m.kind);
-            break;
-        case 'chat':
-        case 'chathistory':
-            if(sc.onchat)
-                sc.onchat.call(
-                    sc, m.id, m.source, m.dest, m.username, parseTime(m.time),
-                    m.privileged, m.type === 'chathistory', m.kind,
-                    '' + m.value,
-                );
             break;
         case 'usermessage':
             if(m.kind === 'filetransfer')
@@ -1024,17 +995,11 @@ ServerConnection.prototype.findByLocalId = function(localId) {
 
 /**
  * getRTCConfiguration returns the RTCConfiguration that should be used
- * with this peer connection.  This usually comes from the server, but may
- * be overridden by the onpeerconnection callback.
+ * with this peer connection.  It comes from the server.
  *
  * @returns {RTCConfiguration}
  */
 ServerConnection.prototype.getRTCConfiguration = function() {
-    if(this.onpeerconnection) {
-        let conf = this.onpeerconnection.call(this);
-        if(conf !== null)
-            return conf;
-    }
     return this.rtcConfiguration;
 }
 
@@ -1102,26 +1067,6 @@ ServerConnection.prototype.newUpStream = function(localId) {
 
     pc.ontrack = console.error;
     return c;
-};
-
-/**
- * chat sends a chat message to the server.  The server will normally echo
- * the message back to the client.
- *
- * @param {string} kind
- *     -  The kind of message, either '', 'me' or an application-specific type.
- * @param {string} dest - The id to send the message to, empty for broadcast.
- * @param {string} value - The text of the message.
- */
-ServerConnection.prototype.chat = function(kind, dest, value) {
-    this.send({
-        type: 'chat',
-        source: this.id,
-        dest: dest,
-        username: this.username,
-        kind: kind,
-        value: value,
-    });
 };
 
 /**

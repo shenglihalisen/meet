@@ -85,15 +85,6 @@ const RECONNECT_MAX_DELAY = 30000;
 let groupStatus = {};
 
 /**
- * Whether this page has had an end-to-end encrypted call in this group.
- * Outlives the connection, and with it the E2EE controller, so that a
- * reconnect does not forget it.  (Sozvon)
- *
- * @type {boolean}
- */
-let e2eeWasEncrypted = false;
-
-/**
  * Whether "remember me" was ticked at join time; checked on a successful join
  * to decide whether to mint a remember-token (operators only).
  * @type {{group: string, username: string, remember: boolean}|null}
@@ -582,10 +573,6 @@ function hideVideo(force) {
  */
 function showVideo() {
     let hasmedia = document.getElementById('peers').childElementCount > 0;
-    if(isMobileLayout()) {
-        setVisibility('show-video', false);
-        setVisibility('collapse-video', hasmedia);
-    }
     setVisibility('video-container', hasmedia);
     // A call is now on screen: start the auto-immersive countdown.
     if(hasmedia)
@@ -620,7 +607,6 @@ function setConnected(connected) {
     let userbox = document.getElementById('profile');
     let connectionbox = document.getElementById('login-container');
     if(connected) {
-        clearChat();
         userbox.classList.remove('invisible');
         connectionbox.classList.add('invisible');
         displayUsername();
@@ -632,9 +618,7 @@ function setConnected(connected) {
         connectionbox.classList.remove('invisible');
         hideVideo();
         resetCallTimer();       // the call is over (Sozvon)
-        unreadChat = false;
         clearKnocks();          // ... and nobody is waiting at its door
-        refreshPanelAlert();
         leaveOperatorRoom();   // stop the dashboard poll if it was running
         silentTokenLists = 0;  // replies we will never receive now
         window.onresize = null;
@@ -662,8 +646,7 @@ function reflectRejoinOption() {
     if(show) {
         let elt = document.getElementById('rejoin-username');
         if(elt)
-            elt.textContent = ownRealName || reconnectName ||
-                hidePseudonym(reconnectLastJoin.username);
+            elt.textContent = reconnectName || reconnectLastJoin.username;
     }
 }
 
@@ -805,7 +788,6 @@ async function join() {
         }
     }
 
-    username = joinUsername(username, credentials);
 
     try {
         await serverConnection.join(group, username, credentials);
@@ -814,313 +796,6 @@ async function join() {
         displayError(e);
         serverConnection.close();
     }
-}
-
-/**
- * @this {ServerConnection}
- */
-function onPeerConnection() {
-    let forceRelay = getSettings().forceRelay;
-    let F = turnFallbackApi();
-    // A decision remembered from a call that had a TCP relay must not
-    // strand this one on a configuration with no relay at all.
-    let dropUdp = udpRelayGivenUp() && F.offersUdp(this.rtcConfiguration) &&
-        F.canDropUdp(this.rtcConfiguration);
-    if(!forceRelay && !dropUdp)
-        return null;
-    let old = this.rtcConfiguration;
-    /** @type {RTCConfiguration} */
-    let conf = {};
-    for(let key in old)
-        conf[key] = old[key];
-    if(forceRelay)
-        conf.iceTransportPolicy = 'relay';
-    if(dropUdp)
-        conf = F.withoutUdp(conf);
-    return conf;
-}
-
-// --- Falling back from TURN over UDP (Sozvon) ------------------------------
-//
-// A relay over UDP carries a call much better than one over TLS, but some
-// networks drop or throttle UDP, sometimes only after ICE has chosen it.
-// turn-fallback.js watches the path every connection uses; when the UDP one
-// is broken, UDP is taken out of the ICE configuration, every connection is
-// restarted over what is left, and the decision is kept for a few hours.
-// With no UDP relay configured nothing here has any effect.
-
-/** @returns {any} */
-function turnFallbackApi() {
-    return /** @type {any} */ (window).SozvonTurnFallback;
-}
-
-/** UDP was given up during this page's life. */
-let udpGivenUp = false;
-/**
- * The network it was given up on, as the server tags it.
- * @type {string|null}
- */
-let udpGivenUpOn = null;
-
-/** @type {any} */
-let turnWatcher = null;
-
-/**
- * Whether and when UDP given up in this call is tried again.
- * @type {any}
- */
-let udpRetry = null;
-
-/** @returns {Storage|null} */
-function fallbackStorage() {
-    try {
-        return window.localStorage;
-    } catch(e) {
-        return null;
-    }
-}
-
-/** @returns {boolean} */
-function udpRelayGivenUp() {
-    let F = turnFallbackApi();
-    if(!F)
-        return false;
-    let s = fallbackStorage();
-    let network = serverConnection ? serverConnection.network : null;
-    return udpGivenUp ||
-        (!!s && F.remembered(s, Date.now(), network));
-}
-
-/**
- * Take TURN over UDP out of every connection and restart ICE on each, so
- * that they come back over TLS.
- *
- * @param {string} reason
- */
-function giveUpUdpRelay(reason) {
-    let F = turnFallbackApi();
-    if(!F || udpGivenUp || !serverConnection)
-        return;
-    // Nothing to fall back to: a server with no relay over TCP/TLS.  Taking
-    // UDP away would leave every connection with no path at all.
-    if(!F.canDropUdp(serverConnection.rtcConfiguration))
-        return;
-    udpGivenUp = true;
-    udpGivenUpOn = serverConnection.network;
-    let s = fallbackStorage();
-    if(s)
-        F.remember(s, Date.now(), udpGivenUpOn);
-    if(!udpRetry)
-        udpRetry = new F.Retry();
-    udpRetry.gaveUp(reason, Date.now());
-    console.warn('TURN over UDP does not work here (' + reason +
-                 '), falling back to TCP/TLS');
-    reportQuality('transport', '', {udp: false, reason: reason});
-    /** @type {Stream[]} */
-    let streams = [];
-    for(let id in serverConnection.up)
-        streams.push(serverConnection.up[id]);
-    for(let id in serverConnection.down)
-        streams.push(serverConnection.down[id]);
-    for(let c of streams) {
-        if(!c.pc)
-            continue;
-        clearAudioRelay(c);
-        try {
-            c.pc.setConfiguration(F.withoutUdp(c.pc.getConfiguration()));
-            c.restartIce();
-        } catch(e) {
-            console.warn('UDP fallback', e);
-        }
-    }
-}
-
-/**
- * Feed one poll of one connection to the watcher.
- *
- * @param {Stream} c
- * @param {RTCStatsReport} report
- */
-function watchTurnPath(c, report) {
-    let F = turnFallbackApi();
-    if(!F || !c.pc)
-        return;
-    let path = F.selectedPath(report.values());
-    let key = path ? path.type + '/' + path.relay : null;
-    if(key && key !== c.userdata.turnPath) {
-        c.userdata.turnPath = key;
-        reportQuality('path', c.id, {type: path.type, relay: path.relay});
-    }
-    let trial = c.userdata.audioRelay;
-    if(trial) {
-        if(trial.timer !== null)
-            checkAudioRelay(c, report, path);
-        return;
-    }
-    if(udpGivenUp) {
-        retryUdpAfterLoss();
-        return;
-    }
-    // A phone takes the network away from a page in the background, about
-    // a minute after it is hidden (away.js), and every path goes down with
-    // it.  That is the system's doing, not UDP's, yet on a real phone it
-    // made the call give up UDP, a decision kept for six hours; on the test
-    // stand the call then came back with no media at all.  Judge the paths
-    // again from scratch once the page is back. (Sozvon)
-    if(document.visibilityState === 'hidden' && pausesWhenHidden()) {
-        if(turnWatcher)
-            for(let id of [...turnWatcher.streams.keys()])
-                turnWatcher.forget(id);
-        return;
-    }
-    if(!turnWatcher)
-        turnWatcher = new F.Watcher();
-    let q = c.userdata.quality;
-    let retry = c.userdata.audioRelayRetry;
-    let canTryAudio = !retry || retry.network !== c.sc.network || Date.now() >= retry.at;
-    let audio = !c.up && c.label === 'camera' && path?.relay === 'udp' &&
-        canTryAudio && F.canDropUdp(serverConnection.rtcConfiguration) ?
-        inboundAudio(c, report) : null;
-    let reason = turnWatcher.update(c.id, {
-        ice: c.pc.iceConnectionState,
-        path: path,
-        loss: q && q.last ? q.last.loss : null,
-        audio: audio,
-    }, Date.now());
-    if(reason === 'audio-stalled')
-        tryAudioRelay(c);
-    else if(reason)
-        giveUpUdpRelay(reason);
-}
-
-function inboundAudio(c, report) {
-    // The published stream list is inferred from ontrack. Use the negotiated
-    // receiver here so a track with no inbound RTP stats can start at zero.
-    if(c.sc.users[c.source]?.data?.muted)
-        return null;
-    let tracks = c.pc.getTransceivers().filter(t =>
-        (t.currentDirection === 'recvonly' || t.currentDirection === 'sendrecv') &&
-        t.receiver.track.kind === 'audio' && t.receiver.track.readyState === 'live');
-    if(!tracks.length)
-        return null;
-    let ids = [];
-    let packets = 0;
-    for(let r of report.values()) {
-        if(r.type === 'inbound-rtp' && (r.kind || r.mediaType) === 'audio') {
-            ids.push(r.id);
-            packets += r.packetsReceived || 0;
-        }
-    }
-    let trackIds = tracks.map(t => t.receiver.track.id).sort().join(' ');
-    return {id: trackIds + ':' + ids.sort().join(' '), packets: packets};
-}
-
-// A failed relay attempt must not leave an otherwise working call relay-only.
-const audioRelayTimeout = 10000;
-const audioRelayCooldown = 30000;
-
-function tryAudioRelay(c) {
-    if(c.sc.resuming || c.sc.socket?.readyState !== WebSocket.OPEN)
-        return;
-    let F = turnFallbackApi();
-    let configuration = c.pc.getConfiguration();
-    if(!F.canDropUdp(configuration) || !F.offersUdp(configuration))
-        return;
-    let trial = {pc: c.pc, configuration: configuration, network: c.sc.network,
-                 sample: null, timer: null};
-    c.userdata.audioRelay = trial;
-    turnWatcher.forget(c.id);
-    trial.timer = setTimeout(() => {
-        if(c.userdata.audioRelay === trial)
-            restoreAudioUdp(c);
-    }, audioRelayTimeout);
-    reportQuality('audio-relay', c.id, {phase: 'trying'});
-    try {
-        c.pc.setConfiguration(F.withoutUdp(configuration));
-        c.restartIce();
-    } catch(e) {
-        console.warn('Audio relay restart', e);
-        restoreAudioUdp(c);
-    }
-}
-
-function checkAudioRelay(c, report, path) {
-    let trial = c.userdata.audioRelay;
-    let audio = path?.relay === 'tcp' || path?.relay === 'tls' ?
-        inboundAudio(c, report) : null;
-    let previous = trial.sample;
-    trial.sample = audio;
-    if(!audio || previous?.id !== audio.id || audio.packets <= previous.packets)
-        return;
-    clearTimeout(trial.timer);
-    trial.timer = null;
-    reportQuality('audio-relay', c.id, {phase: 'receiving'});
-}
-
-function clearAudioRelay(c) {
-    let trial = c.userdata.audioRelay;
-    if(trial) {
-        clearTimeout(trial.timer);
-        delete c.userdata.audioRelay;
-    }
-    return trial;
-}
-
-function restoreAudioUdp(c) {
-    let trial = clearAudioRelay(c);
-    if(!trial || c.sc !== serverConnection || c.pc !== trial.pc ||
-       c.sc.down[c.id] !== c || c.pc.signalingState === 'closed')
-        return;
-    c.userdata.audioRelayRetry = {at: Date.now() + audioRelayCooldown,
-                                  network: trial.network};
-    turnWatcher?.forget(c.id);
-    reportQuality('audio-relay', c.id, {phase: 'restoring'});
-    try {
-        c.pc.setConfiguration(trial.configuration);
-        c.restartIce();
-        iceRecovery?.restarted(c.id, Date.now());
-    } catch(e) {
-        console.warn('Restoring UDP after the audio relay attempt', e);
-    }
-}
-
-// Ask the server only when packets have stopped arriving. Comparing two
-// replies distinguishes a dead receive path from a quiet or stopped sender.
-let pendingAudioProbe = null;
-
-function probeStalledAudio(sc) {
-    if(!turnWatcher?.audioProbes ||
-       udpGivenUp || sc.resuming || !sc.socket ||
-       sc.socket.readyState !== WebSocket.OPEN ||
-       (document.visibilityState === 'hidden' && pausesWhenHidden()))
-        return;
-    let ids = Object.keys(sc.down).filter(id => turnWatcher.needsAudioProbe(id));
-    if(!ids.length)
-        return;
-    let now = Date.now();
-    if(pendingAudioProbe && pendingAudioProbe.sc === sc &&
-       now - pendingAudioProbe.now < qualityInterval)
-        return;
-    let id = String(now);
-    let batch = turnWatcher.audioProbes.next(ids);
-    pendingAudioProbe = {sc, id, now, network: sc.network};
-    try {
-        sc.send({type: 'sozvon-quality', kind: 'audio-probe', id, value: batch});
-    } catch(e) {
-        pendingAudioProbe = null;
-    }
-}
-
-/** @this {ServerConnection} */
-function gotAudioProbe(id, counts) {
-    let p = pendingAudioProbe;
-    if(!p || p.sc !== this || p.id !== id || p.network !== this.network ||
-       Date.now() - p.now > qualityInterval ||
-       !turnWatcher || !counts || typeof counts !== 'object')
-        return;
-    pendingAudioProbe = null;
-    for(let stream of Object.keys(counts))
-        turnWatcher.confirmAudio(stream, counts[stream], p.now);
 }
 
 // ice-recovery.js decides when a connection whose path went away is
@@ -1143,7 +818,7 @@ let iceRecovery = null;
  */
 function recoverIce(c) {
     let R = iceRecoveryApi();
-    if(!R || !c.pc || c.userdata.audioRelay?.timer != null)
+    if(!R || !c.pc)
         return;
     if(!iceRecovery)
         iceRecovery = new R.Recovery();
@@ -1173,102 +848,10 @@ function gotResumed() {
         iceRecovery = new R.Recovery();
     if(iceRecovery)
         iceRecovery.resumed(Date.now());
-    // On a new network, UDP given up on the old one gets another chance;
-    // that restarts every connection, so there is nothing left to recover.
-    if(retryUdp())
-        return;
     for(let id in this.up)
         recoverIce(this.up[id]);
-    for(let id in this.down) {
-        let c = this.down[id];
-        if(c.userdata.audioRelay && c.userdata.audioRelay.network !== this.network)
-            restoreAudioUdp(c);
-        else
-            recoverIce(c);
-    }
-}
-
-/**
- * If UDP was given up during this call on another network than the one
- * the client is on now, and is not remembered as broken on this one, put
- * it back in every connection and restart them.  If it is broken here too,
- * the fallback finds out again.  Returns whether it did.
- *
- * Without a network tag from the server (or behind a proxy that hides the
- * client's address, where every client looks alike) nothing changes.
- */
-function retryUdp() {
-    let F = turnFallbackApi();
-    let sc = serverConnection;
-    if(!F || !sc || !udpGivenUp || !sc.network ||
-       sc.network === udpGivenUpOn)
-        return false;
-    let s = fallbackStorage();
-    if(s && F.remembered(s, Date.now(), sc.network))
-        return false;
-    // a new network starts from scratch, second chance included
-    udpRetry = null;
-    console.warn('A new network: trying UDP again');
-    putUdpBack('network');
-    return true;
-}
-
-/**
- * UDP given up for loss gets one more chance later in the same call
- * (turn-fallback.js says when): loss may have been a bad ten seconds, and
- * the TCP relay turns every later hiccup into a stall.  The remembered
- * decision goes too; if UDP loses packets again, it is given up again,
- * remembered again, and this time left alone.
- */
-function retryUdpAfterLoss() {
-    let F = turnFallbackApi();
-    if(!F || !udpGivenUp || !udpRetry || !serverConnection)
-        return;
-    // not behind the back of a phone that has the page in the background:
-    // its paths are down anyway, and would be judged on the way back
-    if(document.visibilityState === 'hidden' && pausesWhenHidden())
-        return;
-    if(!udpRetry.due(Date.now()))
-        return;
-    udpRetry.retried();
-    let s = fallbackStorage();
-    if(s)
-        F.forget(s, Date.now(), udpGivenUpOn);
-    console.warn('Trying UDP again after loss');
-    putUdpBack('retry');
-}
-
-/**
- * Put UDP back in every connection and restart them, judging the paths
- * from scratch.
- *
- * @param {string} reason - 'network' or 'retry', for the connection log
- */
-function putUdpBack(reason) {
-    let sc = serverConnection;
-    udpGivenUp = false;
-    udpGivenUpOn = null;
-    turnWatcher = null;
-    reportQuality('transport', '', {udp: true, reason: reason});
-    let conf = onPeerConnection.call(sc) || sc.rtcConfiguration;
-    /** @type {Stream[]} */
-    let streams = [];
-    for(let id in sc.up)
-        streams.push(sc.up[id]);
-    for(let id in sc.down)
-        streams.push(sc.down[id]);
-    for(let c of streams) {
-        if(!c.pc)
-            continue;
-        try {
-            c.pc.setConfiguration(conf);
-            c.restartIce();
-            if(iceRecovery)
-                iceRecovery.restarted(c.id, Date.now());
-        } catch(e) {
-            console.warn('UDP retry', e);
-        }
-    }
+    for(let id in this.down)
+        recoverIce(this.down[id]);
 }
 
 /**
@@ -1548,7 +1131,6 @@ async function rejoinAfterReconnect() {
  */
 function gotDownStream(c) {
     c.onclose = function(replace) {
-        clearAudioRelay(c);
         releaseBitrateCap(c);
         if(!replace)
             delMedia(c.localId);
@@ -1558,9 +1140,6 @@ function gotDownStream(c) {
         displayError(e);
     };
     c.ondowntrack = function(track, transceiver, stream) {
-        if(e2eeEnabled())
-            serverConnection.e2ee.attachReceiver(
-                transceiver.receiver, c.source, track.kind);
         setMedia(c);
     };
     c.onnegotiationcompleted = function() {
@@ -1568,10 +1147,6 @@ function gotDownStream(c) {
     }
     c.onstatus = function(status) {
         setMediaStatus(c);
-        if(status === 'failed' && c.userdata.audioRelay) {
-            restoreAudioUdp(c);
-            return false;
-        }
         recoverIce(c);
         return true;
     };
@@ -1737,7 +1312,6 @@ function collapsePanelsOnJoin() {
         }
     }
     resizePeers();
-    refreshPanelAlert();   // the panel just changed sides
 }
 
 /**
@@ -1753,44 +1327,22 @@ function panelVisible() {
 }
 
 /**
- * Whether a chat message has arrived that has not been on screen yet.  Only
- * half of what the alert dot means; see refreshPanelAlert.  (Sozvon)
- */
-let unreadChat = false;
-
-/**
- * Paint the unobtrusive alert dot on the panel toggle.  Nothing outside
- * refreshPanelAlert() should call this.
- *
- * @param {boolean} on
- */
-function setPanelAlert(on) {
-    let btn = document.getElementById('sidebarCollapse');
-    if(btn)
-        btn.classList.toggle('panel-alert', on);
-}
-
-/**
- * Re-derive the alert dot from what is genuinely outstanding: an unread chat
- * message, or somebody still waiting in the lobby.
- *
- * The dot used to be set and cleared by hand, and the clearing only happened
- * when the panel was opened.  Admitting a knocker straight from the toast --
- * which is the whole point of the toast having an Admit button -- therefore
- * left the dot blinking about a person who was already in the room, until you
- * opened and closed the panel you had just been spared.  Nothing sets the dot
- * directly any more: both conditions are read back from the live state here,
- * so whichever of them ends takes the dot with it.  (Sozvon)
- */
-function refreshPanelAlert() {
-    let knocking = !!document.querySelector('#users .knock-p');
-    setPanelAlert(!panelVisible() && (unreadChat || knocking));
-}
-
-/**
  * @param {string} id
  * @param {boolean} visible
  */
+/**
+ * Refresh the small alert dot on the panel toggle: shown when somebody is
+ * waiting at the door and the panel is not on screen.  (The unread-chat half
+ * is gone with the chat panel.)
+ */
+function refreshPanelAlert() {
+    let btn = document.getElementById('sidebarCollapse');
+    if(!btn)
+        return;
+    let knocking = !!document.querySelector('#users .knock-p');
+    btn.classList.toggle('panel-alert', !panelVisible() && knocking);
+}
+
 function setVisibility(id, visible) {
     let elt = document.getElementById(id);
     if(visible)
@@ -2005,8 +1557,6 @@ function setButtonsVisibility() {
     setVisibility('mediaoptions', canPresent);
     setVisibility('sendform', canPresent);
     setVisibility('simulcastform', canPresent);
-
-    setVisibility('collapse-video', mediacount && mobilelayout);
 
     // Sozvon: the call clock defaults to the role, so both the readout and the
     // drawer checkbox are re-derived whenever our permissions may have changed.
@@ -3448,7 +2998,6 @@ async function pollQuality() {
         feedQuality(c, pc.iceConnectionState, snap);
         if(report) {
             feedBitrate(c, report);
-            watchTurnPath(c, report);
             sampleMediaIncidents(c, report);
         }
         recoverIce(c);
@@ -3456,11 +3005,6 @@ async function pollQuality() {
     if(sc !== serverConnection)
         return;
     flushMediaIncidents(sc);
-    probeStalledAudio(sc);
-    if(turnWatcher)
-        for(let id of [...turnWatcher.streams.keys()])
-            if(!serverConnection.up[id] && !serverConnection.down[id])
-                turnWatcher.forget(id);
     if(iceRecovery)
         for(let id of [...iceRecovery.streams.keys()])
             if(!serverConnection.up[id] && !serverConnection.down[id])
@@ -3743,7 +3287,7 @@ function qualityHint(c, level, everyone) {
         case 'lost': return t('quality.selfLost');
         }
     } else {
-        let who = shownName(c.source, c.username) || t('quality.anonymous');
+        let who = c.username || t('quality.anonymous');
         switch(level) {
         case 'weak': return t('quality.peerWeak', {who});
         case 'bad': return t('quality.peerBad', {who});
@@ -4314,10 +3858,6 @@ async function setUpStream(c, stream) {
 
         let encodings = [];
         let simulcast = c.label !== 'screenshare' && doSimulcast();
-        if(e2eeEnabled())
-            // E2EE uses a single VP8 encoding: the worker assumes VP8 and a
-            // per-stream frame counter, and we don't split layers.
-            simulcast = false;
         if(t.kind === 'video') {
             let bps = withDeviceCeiling(c, getMaxVideoThroughput());
             // Firefox doesn't like us setting the RID if we're not
@@ -4368,15 +3908,6 @@ async function setUpStream(c, stream) {
         } catch(e) {
         }
 
-        if(e2eeEnabled()) {
-            preferVP8(tr, t.kind);
-            // A failure to attach the encryptor moves the controller to a
-            // state that says this call is not encrypted; where encryption is
-            // required, that state closes this stream at once -- before it is
-            // ever negotiated -- which is what the guard at the top of this
-            // function is for.
-            serverConnection.e2ee.attachSender(tr.sender, t.kind);
-        }
     }
 
     // c.stream might be different from stream if there's a filter
@@ -4791,11 +4322,6 @@ async function addMicrophoneNow(c) {
     if(!usable() || !hasVideo)
         return addLocalMediaNow(c.localId, {audio: true, video: hasVideo,
                                             keepVideo: true});
-    if(!mayPublishLocalMedia()) {
-        displayError(Sozvon.i18n.t('e2ee.blocked'));
-        return;
-    }
-
     let settings = getSettings();
     /** @type {MediaTrackConstraints} */
     let audio = settings.audio ? {deviceId: settings.audio} : {};
@@ -5040,12 +4566,7 @@ document.getElementById('media-help-close').onclick = function(e) {
  * @returns {boolean}
  */
 function mayPublishLocalMedia() {
-    let e2ee = serverConnection && serverConnection.e2ee;
-    if(!(e2ee && e2ee.state === 'blocked'))
-        return true;
-    // Refused only until the user agrees, in a browser whose frames still go
-    // through the encryptor: nothing leaves in clear, so the camera may stay.
-    return !!(e2ee.mayPublishWhileAsking && e2ee.mayPublishWhileAsking());
+    return true;
 }
 
 /**
@@ -5056,13 +4577,6 @@ function mayPublishLocalMedia() {
  * @param {{audio?: boolean, video?: boolean, keepVideo?: boolean}} [force]
  */
 async function addLocalMediaNow(localId, force) {
-    if(!mayPublishLocalMedia()) {
-        // The group requires end-to-end encryption but this call cannot be
-        // encrypted; refuse to publish rather than send media in clear.
-        displayError(Sozvon.i18n.t('e2ee.blocked'));
-        return;
-    }
-
     // The connection this call belongs to.  getUserMedia below can take
     // seconds -- a permission prompt, a slow phone camera -- and the user may
     // leave and come back in the meantime, so we check afterwards that we are
@@ -6135,7 +5649,7 @@ function setLabel(c, fallback) {
     let label = document.getElementById('label-' + c.localId);
     if(!label)
         return;
-    let l = c.up ? ownShownName(c.username) : shownName(c.source, c.username);
+    let l = c.username || '';
     if(l) {
         label.textContent = l;
         label.classList.remove('label-fallback');
@@ -7062,10 +6576,7 @@ document.getElementById('invite-dialog').onclose = function(e) {
         }
     }
     let template = {}
-    if(username && groupStatus.e2ee && !groupStatus.operatorRoom)
-        // the name goes after '#' in the link, not to the server (Sozvon)
-        pendingInviteName = username;
-    else if(username)
+    if(username)
         template.username = username;
     if(notBefore)
         template['not-before'] = notBefore;
@@ -7225,7 +6736,7 @@ function changeUser(id, userinfo) {
  * @param {user} userinfo
  */
 function setUserStatus(id, elt, userinfo) {
-    let name = shownName(id, userinfo.username) || '(anon)';
+    let name = userinfo.username || '(anon)';
 
     // Sozvon: structured row = round avatar (initial + presence dot) + name +
     // (when the user has audio) a per-user volume slider and mute toggle.
@@ -7486,43 +6997,6 @@ function delUser(id) {
 }
 
 /**
- * The largest number of participants seen during the current group session
- * (reset on join). Used to tell a genuine 1-on-1 from a larger meeting that
- * happened to drain down to one person, so chat is only auto-wiped for the
- * former. See maybeClearChatOnSolo.
- *
- * @type {number}
- */
-let peakUserCount = 0;
-
-/**
- * After a participant leaves, if I'm now the only person left in what was a
- * 1-on-1 call, clear the chat. This keeps a private conversation from
- * lingering on screen once the other party is gone, and — when I have operator
- * rights — drops the server-side history too, so it can't be replayed to
- * whoever joins next. A non-operator can only clear their own view.
- *
- * Restricted to calls that never grew past two people (peakUserCount <= 2) so
- * a larger meeting winding down doesn't unexpectedly lose its history.
- */
-function maybeClearChatOnSolo() {
-    if(!serverConnection || !serverConnection.users)
-        return;
-    if(Object.keys(serverConnection.users).length !== 1)
-        return;                       // someone other than me is still here
-    if(peakUserCount > 2)
-        return;                       // was a group call, leave its history be
-    let op = serverConnection.permissions &&
-        serverConnection.permissions.indexOf('op') >= 0;
-    if(op)
-        // clears my own box (via the broadcast echo) AND the stored history
-        serverConnection.groupAction('clearchat');
-    else
-        // no rights to touch the server; at least clear my own view
-        clearChat();
-}
-
-/**
  * Sozvon: the call clock.
  *
  * When the call became a call -- the moment a second person appeared in the
@@ -7684,11 +7158,6 @@ function gotUser(id, kind) {
     switch(kind) {
     case 'add':
         addUser(id, serverConnection.users[id]);
-        if(e2eeActive())
-            serverConnection.e2ee.addUser(id);
-        peakUserCount = Math.max(
-            peakUserCount, Object.keys(serverConnection.users).length,
-        );
         updateCallTimer();
         if(Object.keys(serverConnection.users).length === 3)
             reconsiderSendParameters();
@@ -7698,16 +7167,11 @@ function gotUser(id, kind) {
         break;
     case 'delete':
         delUser(id);
-        if(guestNames)
-            guestNames.delete(id);
-        if(e2eeActive())
-            serverConnection.e2ee.delUser(id);
         forgetBitrateRequests(id);
         peerViews.delete(id);
         viewReported.delete(id);
         // back to one-to-one, or alone (Sozvon)
         adaptationChanged();
-        maybeClearChatOnSolo();
         updateCallTimer();
         if(Object.keys(serverConnection.users).length < 3)
             scheduleReconsiderParameters();
@@ -7718,348 +7182,6 @@ function gotUser(id, kind) {
     default:
         console.warn('Unknown user kind', kind);
         break;
-    }
-}
-
-/**
- * Whether the current group runs in E2EE mode at all, independently of
- * whether this browser can encrypt.  The controller tracks peers and drives
- * the security indicator whenever this is true.
- *
- * @returns {boolean}
- */
-function e2eeActive() {
-    // The operator-room hub serves a dashboard, not a call — E2EE is
-    // meaningless there, and treating other operators as E2EE peers
-    // would trip the multipeer/blocked state.  Child rooms of a hub
-    // have operatorRoom=false, so they still get full E2EE.
-    return !!(groupStatus.e2ee && !groupStatus.operatorRoom &&
-              serverConnection && serverConnection.e2ee);
-}
-
-/**
- * The part of a group's status that decides whether its calls are end-to-end
- * encrypted. (Sozvon)
- *
- * @param {Object<string,any>} status
- * @returns {{e2ee: boolean, requireE2ee: boolean, operatorRoom: boolean}}
- */
-function e2eeStatus(status) {
-    return {
-        e2ee: !!status.e2ee,
-        requireE2ee: !!status.requireE2ee,
-        operatorRoom: !!status.operatorRoom,
-    };
-}
-
-/**
- * Keep a join from switching end-to-end encryption off in this page.
- *
- * Whether the group encrypts is the server's answer to every join, and the
- * server is the party the encryption keeps out.  Dropping the connection and
- * answering the reconnect with "e2ee": false would otherwise take a call to
- * plaintext with only the padlock to show for it, and the camera would be
- * republished on its own.  A server that means no harm never says so: the
- * fields are left out when false, and a join's status is merged over the one
- * before.  So once this page has seen the group encrypt, it goes on doing so,
- * and a status that says otherwise is reported rather than obeyed. (Sozvon)
- *
- * @param {{e2ee: boolean, requireE2ee: boolean, operatorRoom: boolean}} before
- *     e2eeStatus() of groupStatus before the join's status was merged in
- * @returns {boolean} whether the join's status tried to switch it off
- */
-function keepE2EEStatus(before) {
-    if(!before.e2ee || before.operatorRoom)
-        return false;
-    let now = e2eeStatus(groupStatus);
-    let dropped = !now.e2ee || now.operatorRoom ||
-        (before.requireE2ee && !now.requireE2ee);
-    groupStatus.e2ee = true;
-    groupStatus.operatorRoom = false;
-    if(before.requireE2ee)
-        groupStatus.requireE2ee = true;
-    return dropped;
-}
-
-/**
- * Whether an ordinary chat message may be sent at all.
- *
- * An ordinary chat message goes through the server in clear and stays in the
- * room's history.  Where the group requires end-to-end encryption that is the
- * one thing the requirement exists to prevent, so there is no falling back to
- * it: the message is not sent and the user is told.  Everywhere else it is
- * the ordinary way to send a message. (Sozvon)
- *
- * @returns {boolean}
- */
-function mayChatInClear() {
-    let e2ee = serverConnection && serverConnection.e2ee;
-    if(!(e2eeActive() && e2ee))
-        return true;
-    // A call that stopped being encrypted and waits for the user to agree to
-    // go on in clear holds its chat back as well as its media.
-    return !e2ee.require &&
-        !(e2ee.awaitsClearConsent && e2ee.awaitsClearConsent());
-}
-
-/**
- * Whether the current group runs in E2EE mode and this browser can encrypt,
- * so we attach the encrypting transforms and prefer VP8.
- *
- * @returns {boolean}
- */
-function e2eeEnabled() {
-    return e2eeActive() && serverConnection.e2ee.supported;
-}
-
-// --- Guests' names stay off the server (Sozvon) ----------------------------
-//
-// In a room with end-to-end encryption a guest joins under a pseudonym made
-// up by the browser; the name they typed goes to the other side only inside
-// the encrypted channel, once the handshake is done (guest-name.js).  A
-// pseudonym is never shown: where a name would go, the interface shows
-// nothing until the real one arrives, so every place that displays a name
-// goes through shownName().  Account holders -- operators with a password or
-// a remembered login -- keep their username: the server has to know it to
-// let them in.
-
-/** @returns {any} */
-function guestNameApi() {
-    return /** @type {any} */ (window).SozvonGuestName;
-}
-
-/**
- * Names received over the encrypted channel during this call, by user id.
- * Memory only.
- *
- * @type {any}
- */
-let guestNames = null;
-
-/** @returns {any} */
-function guestNameBook() {
-    let G = guestNameApi();
-    if(!guestNames && G)
-        guestNames = new G.Book();
-    return guestNames;
-}
-
-/**
- * The name this guest typed, while it is in the room under a pseudonym.
- *
- * @type {string|null}
- */
-let ownRealName = null;
-
-/** @type {string|null} */
-let ownPseudonym = null;
-
-/** The peer our name was last sent to, over the current encrypted session. */
-let nameSentTo = null;
-
-/**
- * What to show for a user's name.
- *
- * @param {string} id
- * @param {string} username - as the server knows it
- * @returns {string}
- */
-function shownName(id, username) {
-    if(serverConnection && id && id === serverConnection.id)
-        return ownShownName(username);
-    let b = guestNameBook();
-    if(b)
-        return b.shown(id, username);
-    return username || '';
-}
-
-/**
- * What to show for our own name.
- *
- * @param {string} [username] - as the server knows it
- * @returns {string}
- */
-function ownShownName(username) {
-    if(username === undefined)
-        username = serverConnection ? serverConnection.username : '';
-    let G = guestNameApi();
-    let pseudo = !!G && G.isPseudonym(username);
-    if(ownRealName && (!username || pseudo))
-        return ownRealName;
-    return pseudo ? '' : (username || '');
-}
-
-/**
- * For a name that comes without a user id to look it up by -- a knock, the
- * operator's overview: a pseudonym shows as nothing.
- *
- * @param {string} username
- * @returns {string}
- */
-function hidePseudonym(username) {
-    let G = guestNameApi();
-    return G && G.isPseudonym(username) ? '' : (username || '');
-}
-
-/**
- * The username to join with: a pseudonym for a guest in a room with
- * end-to-end encryption, the typed name otherwise.  Rejoining with the same
- * name keeps the same pseudonym.
- *
- * @param {string|null} username
- * @param {any} credentials
- * @returns {string|null}
- */
-function joinUsername(username, credentials) {
-    let G = guestNameApi();
-    let account = usingRememberToken ||
-        (typeof credentials === 'string' && credentials !== '') ||
-        (!!credentials && typeof credentials === 'object' &&
-         credentials.type === 'authServer');
-    if(!G || !username || !groupStatus.e2ee || groupStatus.operatorRoom ||
-       account) {
-        ownRealName = null;
-        ownPseudonym = null;
-        return username;
-    }
-    if(ownRealName !== username || !ownPseudonym)
-        ownPseudonym = G.makePseudonym();
-    ownRealName = username;
-    return ownPseudonym;
-}
-
-/**
- * Send our name to the peer once the encrypted session is up.
- */
-function sendOwnName() {
-    let G = guestNameApi();
-    let e2ee = serverConnection && serverConnection.e2ee;
-    if(!G || !ownRealName || !e2ee || e2ee.state !== 'established' ||
-       !e2ee.peer || nameSentTo === e2ee.peer)
-        return;
-    let peer = e2ee.peer;
-    e2ee.sendChat(G.KIND, G.pack(ownRealName)).then(function(ok) {
-        if(ok)
-            nameSentTo = peer;
-    }).catch(function(e) {
-        console.warn('sending our name:', e);
-    });
-}
-
-/**
- * A peer's name arrived: show it wherever their name appears.
- *
- * @param {string} id
- * @param {string} name
- */
-function gotPeerName(id, name) {
-    let b = guestNameBook();
-    if(!b || !b.set(id, name))
-        return;
-    let u = serverConnection && serverConnection.users[id];
-    if(u)
-        changeUser(id, u);
-    for(let cid in serverConnection.down) {
-        let c = serverConnection.down[cid];
-        if(c.source === id)
-            setLabel(c);
-    }
-}
-
-/**
- * Restrict a video transceiver to VP8 (+rtx), the codec the E2EE worker
- * assumes when it leaves the keyframe header in clear.
- *
- * @param {RTCRtpTransceiver} tr
- * @param {string} kind
- */
-function preferVP8(tr, kind) {
-    if(kind !== 'video' || !tr.setCodecPreferences ||
-       typeof RTCRtpSender === 'undefined' || !RTCRtpSender.getCapabilities)
-        return;
-    try {
-        let caps = RTCRtpSender.getCapabilities('video');
-        if(!caps)
-            return;
-        let codecs = caps.codecs.filter(c => {
-            let m = c.mimeType.toLowerCase();
-            return m === 'video/vp8' || m === 'video/rtx';
-        });
-        if(codecs.length)
-            tr.setCodecPreferences(codecs);
-    } catch(e) {
-        console.warn('E2EE preferVP8:', e);
-    }
-}
-
-/**
- * Called by the E2EE controller when the authentication string is ready.
- *
- * @this {SozvonE2EE}
- * @param {string[]} sas
- */
-function gotE2EESas(sas) {
-    updateE2EEUI();
-}
-
-/**
- * Called by the E2EE controller whenever its state changes.
- *
- * @this {SozvonE2EE}
- */
-function gotE2EEState() {
-    // Carried over to the controller of the next connection: a room that has
-    // had an encrypted call does not go on in clear without the user.
-    if(this.state === 'established')
-        e2eeWasEncrypted = true;
-    updateE2EEUI();
-    enforceE2EEMediaPolicy();
-    // a new encrypted session, or none: send our name again when it is up
-    let e2ee = serverConnection && serverConnection.e2ee;
-    if(!e2ee || e2ee.state !== 'established')
-        nameSentTo = null;
-    else
-        sendOwnName();
-}
-
-/**
- * When the group requires end-to-end encryption but this call cannot be
- * encrypted (a peer that cannot encrypt, or — defensively — more than two
- * participants), stop publishing local media and surface a clear notice, so
- * the call can never silently downgrade to cleartext.  Called on every E2EE
- * state change.
- */
-function enforceE2EEMediaPolicy() {
-    let e2ee = serverConnection && serverConnection.e2ee;
-    let blocked = !!(e2ee && e2ee.state === 'blocked');
-    setVisibility('e2ee-block-overlay', blocked);
-    // Refused by the group, or only until the user agrees to go on in clear:
-    // the second says so and offers the way on.
-    let consent = blocked && !!e2ee.awaitsClearConsent &&
-        e2ee.awaitsClearConsent();
-    setVisibility('e2ee-block-required', blocked && !consent);
-    setVisibility('e2ee-block-consent', consent);
-    setVisibility('e2ee-block-consent-hint', consent);
-    setVisibility('e2ee-continue-clear', consent);
-    // Which reason to show under the notice.  The notice itself cannot name
-    // one without guessing, and the guess was wrong for the state where
-    // nobody else is in the room yet and it is this browser that cannot
-    // encrypt.  The lines live in the markup, one per reason, so they are
-    // translated with the rest of the page. (Sozvon)
-    let reasons = {
-        'multipeer': 'e2ee-why-multipeer',
-        'unsupported': 'e2ee-why-unsupported',
-        'peer-unsupported': 'e2ee-why-peer-unsupported',
-        'transform': 'e2ee-why-transform',
-    };
-    for(let reason in reasons)
-        setVisibility(reasons[reason],
-                      blocked && !!e2ee && e2ee.detail === reason);
-    if(blocked && !mayPublishLocalMedia()) {
-        // Never publish in clear when encryption is required.
-        closeUpMedia('camera');
-        closeUpMedia('screenshare');
-        setButtonsVisibility();
     }
 }
 
@@ -8077,80 +7199,6 @@ function showBrowserUnsupported() {
 
 function hideBrowserUnsupported() {
     setVisibility('browser-unsupported-overlay', false);
-}
-
-/**
- * Reflect the E2EE controller's state in the top-bar lock + emoji indicator.
- * The emoji are the Short Authentication String the two participants compare;
- * there is no separate banner or confirmation button.
- */
-function updateE2EEUI() {
-    let ind = document.getElementById('e2ee-indicator');
-    let sas = document.getElementById('e2ee-sas');
-    if(!ind)
-        return;
-    let e2ee = serverConnection && serverConnection.e2ee;
-    if(!e2eeActive() || !e2ee) {
-        setVisibility('e2ee-indicator', false);
-        return;
-    }
-    ind.classList.remove('e2ee-on', 'e2ee-bad');
-    if(sas)
-        sas.textContent = '';
-    let icon = ind.querySelector('i');
-    switch(e2ee.state) {
-    case 'established':
-        ind.classList.add('e2ee-on');
-        if(icon)
-            icon.className = 'fas fa-lock';
-        ind.title = Sozvon.i18n.t('e2ee.secure');
-        if(sas)
-            sas.textContent = e2ee.sas ? e2ee.sas.join('') : '';
-        setVisibility('e2ee-indicator', true);
-        break;
-    case 'unencrypted':
-        // Call is allowed but not end-to-end encrypted (3+ participants or a
-        // peer that cannot encrypt, with "require encryption" off).
-        ind.classList.add('e2ee-bad');
-        if(icon)
-            icon.className = 'fas fa-unlock';
-        ind.title = Sozvon.i18n.t('e2ee.notEncrypted');
-        setVisibility('e2ee-indicator', true);
-        break;
-    case 'blocked':
-        ind.classList.add('e2ee-bad');
-        if(icon)
-            icon.className = 'fas fa-unlock';
-        ind.title = Sozvon.i18n.t('e2ee.blocked');
-        setVisibility('e2ee-indicator', true);
-        break;
-    case 'failed':
-        ind.classList.add('e2ee-bad');
-        if(icon)
-            icon.className = 'fas fa-unlock';
-        // A handshake that ran out of time or met another version of the
-        // page is not evidence of interception, and should not read as one.
-        ind.title = Sozvon.i18n.t(e2ee.detail === 'version' ?
-                                  'e2ee.failedVersion' : 'e2ee.failed');
-        setVisibility('e2ee-indicator', true);
-        break;
-    case 'handshaking':
-        if(e2ee.detail === 'slow') {
-            // Still waiting for the other side, long enough to say so: until
-            // it answers, nothing gets through in either direction.
-            ind.classList.add('e2ee-bad');
-            if(icon)
-                icon.className = 'fas fa-unlock';
-            ind.title = Sozvon.i18n.t('e2ee.handshakeSlow');
-            setVisibility('e2ee-indicator', true);
-            break;
-        }
-        setVisibility('e2ee-indicator', false);
-        break;
-    default: // idle: nothing to compare yet
-        setVisibility('e2ee-indicator', false);
-        break;
-    }
 }
 
 // Sound played to operators when someone enters the waiting room.
@@ -8248,7 +7296,7 @@ function displayKnockToast(id, username) {
 
     let label = document.createElement('span');
     label.textContent = Sozvon.i18n.t('toast.askingToJoin',
-        {who: hidePseudonym(username) || Sozvon.i18n.t('toast.someone')});
+        {who: username || Sozvon.i18n.t('toast.someone')});
     body.appendChild(label);
 
     let actions = document.createElement('span');
@@ -8341,7 +7389,7 @@ function gotKnock(id, username, present) {
     // is, with the same two buttons. (Sozvon)
     hostKnock('room:' + id,
               Sozvon.i18n.t('toast.askingToJoin',
-                            {who: hidePseudonym(username) || Sozvon.i18n.t('toast.someone')}),
+                            {who: username || Sozvon.i18n.t('toast.someone')}),
               [{id: 'admit', label: Sozvon.i18n.t('knock.admit'), primary: true},
                {id: 'deny', label: Sozvon.i18n.t('knock.deny')}],
               function(action) {
@@ -8383,11 +7431,11 @@ function gotKnock(id, username, present) {
  */
 function gotKnockRefused(id, username) {
     displayMessage(Sozvon.i18n.t('toast.knockRefused',
-        {who: hidePseudonym(username) || Sozvon.i18n.t('toast.someone')}));
+        {who: username || Sozvon.i18n.t('toast.someone')}));
 }
 
 function displayUsername() {
-    document.getElementById('userspan').textContent = ownShownName();
+    document.getElementById('userspan').textContent = serverConnection.username || '';
     let op = serverConnection.permissions.indexOf('op') >= 0;
     let present = serverConnection.permissions.indexOf('present') >= 0;
     let text = '';
@@ -8460,7 +7508,6 @@ async function closeSafariStream() {
 const fullRoomMessages = {
     'group-full': 'login.roomFull',
     'group-one-on-one': 'login.roomOneOnOne',
-    'group-e2ee-full': 'login.roomE2eeFull',
 };
 
 /**
@@ -8612,9 +7659,6 @@ async function gotJoined(kind, group, perms, status, data, error, message) {
         setButtonsVisibility();
         return;
     case 'leave':
-        if(guestNames)
-            guestNames.clear();
-        nameSentTo = null;
         closeSafariStream();
         this.close();
         setButtonsVisibility();
@@ -8646,14 +7690,8 @@ async function gotJoined(kind, group, perms, status, data, error, message) {
             token = null;
         }
         // don't discard endPoint and friends
-        let e2eeBefore = e2eeStatus(groupStatus);
         for(let key in status)
             groupStatus[key] = status[key];
-        let e2eeDropped = keepE2EEStatus(e2eeBefore);
-        if(e2eeDropped)
-            displayError(Sozvon.i18n.t('e2ee.statusDropped'));
-        if(serverConnection.e2ee)
-            serverConnection.e2ee.setRequire(groupStatus.requireE2ee);
         usingRememberToken = false;
         linkTokenFallback = null;
         // Sozvon: we are connected and in the group.  Remember the intent to stay
@@ -8661,7 +7699,7 @@ async function gotJoined(kind, group, perms, status, data, error, message) {
         // and clear any reconnect cycle that has just succeeded.
         wantConnected = true;
         reconnectLastJoin = serverConnection.lastJoin || reconnectLastJoin;
-        reconnectName = hidePseudonym(serverConnection.username) || null;
+        reconnectName = serverConnection.username || null;
         let wasReconnecting = reconnecting;
         // A call that dropped because a phone put it in the background is
         // rejoined the moment it comes back, so the person would only see a
@@ -8675,7 +7713,7 @@ async function gotJoined(kind, group, perms, status, data, error, message) {
         stopReconnect();
         // Not after a status that tried to switch encryption off: whatever
         // else it may have got wrong, the camera stays with the user.
-        if(wasReconnecting && kind === 'join' && !e2eeDropped)
+        if(wasReconnecting && kind === 'join')
             restore = reconnectMedia;
         reconnectMedia = null;
         if(pendingRemember) {
@@ -8753,7 +7791,6 @@ async function gotJoined(kind, group, perms, status, data, error, message) {
         }
         if(kind === 'change')
             return;
-        peakUserCount = 0;   // fresh call: start counting participants again
         // A reconnect drops us back into the same conversation, so it keeps the
         // clock it was already running; anything else is a new call. (Sozvon)
         if(!wasReconnecting)
@@ -8770,11 +7807,6 @@ async function gotJoined(kind, group, perms, status, data, error, message) {
         this.close();
         return;
     }
-
-    let input = /** @type{HTMLTextAreaElement} */
-        (document.getElementById('input'));
-    input.placeholder = Sozvon.i18n.t('chat.placeholder');
-    setTimeout(() => {input.placeholder = '';}, 8000);
 
     if(status.locked && !groupStatus.lobby)
         displayWarning(Sozvon.i18n.t('toast.groupLocked'));
@@ -9098,42 +8130,6 @@ function gotUserMessage(id, dest, username, time, privileged, kind, error, messa
         if(id && id !== serverConnection.id)
             gotViewReport(id, message);
         return;
-    case 'e2ee':
-        if(e2eeActive())
-            serverConnection.e2ee.onMessage(id, message);
-        return;
-    case 'e2eechat':
-        if(e2eeActive() && serverConnection.e2ee) {
-            serverConnection.e2ee.decryptChat(id, message).then(function(res) {
-                if(!res)
-                    return;
-                // The server relays the encrypted chat and can hold some of
-                // it back; the sequence numbers show that it did.
-                if(res.missed > 0)
-                    displayWarning(Sozvon.i18n.t('e2ee.chatMissed'));
-                let G = guestNameApi();
-                if(G) {
-                    let m = G.classify(res.kind, res.text);
-                    if(m.type === 'drop')
-                        return;
-                    if(m.type === 'name') {
-                        gotPeerName(id, m.name);
-                        return;
-                    }
-                }
-                let u = serverConnection.users[id];
-                // The sender goes in the peerId slot, where every other
-                // message puts it.  There is no message id: this one was
-                // never in the server's chat history, so there is nothing
-                // for an operator to delete by id.
-                addToChatbox(null, id, '', (u && u.username) || username,
-                             time || new Date(), false, false,
-                             res.kind, res.text);
-            }).catch(function(err) {
-                console.warn('e2ee chat decrypt:', err);
-            });
-        }
-        return;
     case 'kicked':
     case 'error':
     case 'warning':
@@ -9155,16 +8151,6 @@ function gotUserMessage(id, dest, username, time, privileged, kind, error, messa
         displayWarning(username ?
             Sozvon.i18n.t('toast.mutedBy', {who: username}) :
             Sozvon.i18n.t('toast.muted'));
-        break;
-    }
-    case 'clearchat': {
-        if(!privileged) {
-            console.error(`Got unprivileged message of kind ${kind}`);
-            return;
-        }
-        let id = message && message.id;
-        let userId = message && message.userId;
-        clearChat(id, userId);
         break;
     }
     case 'token': {
@@ -9222,10 +8208,8 @@ function gotUserMessage(id, dest, username, time, privileged, kind, error, messa
             break;
         }
         let f = formatToken(message, false);
-        if(pendingInviteName && guestNameApi())
-            f[1] = guestNameApi().withNameInHash(f[1], pendingInviteName);
         pendingInviteName = null;
-        localMessage(f[0] + ': ' + f[1]);
+        displayMessage(f[0] + ': ' + f[1]);
         if('share' in navigator) {
             try {
                 navigator.share({
@@ -9270,7 +8254,7 @@ function gotUserMessage(id, dest, username, time, privileged, kind, error, messa
             let f = formatToken(message[i], true);
             s = s + f[0] + ': ' + f[1] + "\n";
         }
-        localMessage(s);
+        displayMessage(s);
         break;
     }
     case 'subgroupstatus':
@@ -9293,7 +8277,7 @@ function gotUserMessage(id, dest, username, time, privileged, kind, error, messa
         let a = message.address ?
             'address ' + message.address :
             'unknown address';
-        localMessage(`User ${message.id} has ${u} and ${a}.`);
+        displayMessage(`User ${message.id} has ${u} and ${a}.`);
         break;
     }
     default:
@@ -9628,10 +8612,6 @@ function operatorLinkUrl(t) {
     url.pathname = '/' + childSlug(t.group) + '/';
     url.search = 'token=' + encodeURIComponent(t.token);
     url.hash = '';
-    let n = operatorLinkNames.get(t.token);
-    let G = guestNameApi();
-    if(n && n.name && G)
-        return G.withNameInHash(url.toString(), n.name);
     return url.toString();
 }
 
@@ -9762,7 +8742,7 @@ function operatorRow(t, st) {
             Sozvon.i18n.t('operator.statusKnocking', {names: shownNames(knocking)});
     } else if(clients.length > 0) {
         badge.classList.add('incall');
-        let names = clients.map(c => hidePseudonym(c.username) ||
+        let names = clients.map(c => c.username ||
                                 Sozvon.i18n.t('toast.someone')).join(', ');
         badge.textContent =
             Sozvon.i18n.t('operator.statusInCall', {names: names});
@@ -9903,10 +8883,7 @@ function dismissOperatorKnockToast(childGroup) {
  * @returns {string}
  */
 function chatName(id, nick) {
-    let n = shownName(id, nick);
-    if(n)
-        return n;
-    return nick ? '' : '(anon)';
+    return nick || '(anon)';
 }
 
 /**
@@ -9918,7 +8895,7 @@ function chatName(id, nick) {
  */
 function shownNames(names) {
     let someone = Sozvon.i18n.t('toast.someone');
-    return names.map(n => hidePseudonym(n) || someone).join(', ') || someone;
+    return names.map(n => n || someone).join(', ') || someone;
 }
 
 function operatorKnockToast(childGroup, names) {
@@ -10089,7 +9066,7 @@ function createOperatorLink() {
     // in the link, and label and name are kept in this page's memory only
     // (operatorLinkNames).  Otherwise, as before: the room is named after
     // the label and the name goes into the token. (Sozvon)
-    let private_ = !!groupStatus.e2ee;
+    let private_ = false;
     // No label and no client name: makeSlug('') yields a purely random slug,
     // so the link still gets a unique name -- no need to force the operator
     // to type one.
@@ -10110,345 +9087,6 @@ function createOperatorLink() {
     if(nameElt)
         nameElt.value = '';
     window.setTimeout(pollOperatorRoom, 300);
-}
-
-const urlRegexp = /https?:\/\/[-a-zA-Z0-9@:%/._\\+~#&()=?]+[-a-zA-Z0-9@:%/_\\+~#&()=]/g;
-
-/**
- * @param {string} text
- * @returns {HTMLDivElement}
- */
-function formatText(text) {
-    let r = new RegExp(urlRegexp);
-    let result = [];
-    let pos = 0;
-    while(true) {
-        let m = r.exec(text);
-        if(!m)
-            break;
-        result.push(document.createTextNode(text.slice(pos, m.index)));
-        let a = document.createElement('a');
-        a.href = m[0];
-        a.textContent = m[0];
-        a.target = '_blank';
-        a.rel = 'noreferrer noopener';
-        result.push(a);
-        pos = m.index + m[0].length;
-    }
-    result.push(document.createTextNode(text.slice(pos)));
-
-    let div = document.createElement('div');
-    result.forEach(e => {
-        div.appendChild(e);
-    });
-    return div;
-}
-
-/**
- * @param {Date} time
- * @returns {string}
- */
-function formatTime(time) {
-    let delta = Date.now() - time.getTime();
-    let m = time.getMinutes();
-    if(delta > -30000)
-        return time.getHours() + ':' + ((m < 10) ? '0' : '') + m;
-    return time.toLocaleString();
-}
-
-/**
- * An ordinary chat message, as the server relayed it.
- *
- * The server read this one and keeps it in the room's history.  In a group
- * running end-to-end encryption that is worth saying on the message itself:
- * the interface offers an encrypted call, and this message was not part of
- * it.  Where encryption is required our own client sends no such message at
- * all, so one that arrives came from an older client -- or from the server,
- * which is the party the encryption is there to exclude.  Chat history
- * arrives here too, and is server-held by definition. (Sozvon)
- *
- * @param {string} id
- * @param {string} peerId
- * @param {string} dest
- * @param {string} nick
- * @param {Date} time
- * @param {boolean} privileged
- * @param {boolean} history
- * @param {string} kind
- * @param {string|HTMLElement} message
- */
-function gotChat(id, peerId, dest, nick, time, privileged, history, kind, message) {
-    addToChatbox(id, peerId, dest, nick, time, privileged, history, kind,
-                 message, e2eeActive());
-}
-
-/**
- * @typedef {Object} lastMessage
- * @property {string} [nick]
- * @property {string} [peerId]
- * @property {string} [dest]
- * @property {Date} [time]
- */
-
-/** @type {lastMessage} */
-let lastMessage = {};
-
-/**
- * @param {string} id
- * @param {string} peerId
- * @param {string} dest
- * @param {string} nick
- * @param {Date} time
- * @param {boolean} privileged
- * @param {boolean} history
- * @param {string} kind
- * @param {string|HTMLElement} message
- * @param {boolean} [unencrypted] - the server relayed this one in clear while
- *     the group is running end-to-end encryption, and the message says so
- */
-function addToChatbox(id, peerId, dest, nick, time, privileged, history, kind, message, unencrypted) {
-    if(kind === 'caption') {
-        displayCaption(message);
-        return;
-    }
-
-    // what to show for the sender; nick itself stays the server's name,
-    // which the message menu acts upon (Sozvon)
-    let shown = chatName(peerId, nick);
-
-    // Flag unread chat on the panel toggle when a live message from someone
-    // else arrives while the panel isn't on screen.
-    if(peerId && !history &&
-       (!serverConnection || peerId !== serverConnection.id) &&
-       !panelVisible()) {
-        unreadChat = true;
-        refreshPanelAlert();
-    }
-
-    let row = document.createElement('div');
-    row.classList.add('message-row');
-    let container = document.createElement('div');
-    container.classList.add('message');
-    row.appendChild(container);
-    let footer = document.createElement('p');
-    footer.classList.add('message-footer');
-    if(!peerId)
-        container.classList.add('message-system');
-    if(serverConnection && peerId === serverConnection.id)
-        container.classList.add('message-sender');
-    if(dest)
-        container.classList.add('message-private');
-
-    if(id)
-        container.dataset.id = id;
-    if(peerId) {
-        container.dataset.peerId = peerId;
-        container.dataset.username = nick;
-        container.addEventListener('click', function(e) {
-            if(e.detail !== 2)
-                return;
-            let elt = e.currentTarget;
-            if(!elt || !(elt instanceof HTMLElement))
-                throw new Error("Couldn't find chat message div");
-            chatMessageMenu(elt);
-        });
-    }
-
-    /** @type{HTMLElement} */
-    let body;
-    if(message instanceof HTMLElement) {
-        body = message;
-    } else if(typeof message === 'string') {
-        body = formatText(message);
-    } else {
-        throw new Error('Cannot add element to chatbox');
-    }
-
-    if(kind !== 'me') {
-        let doHeader = true;
-        if(lastMessage.nick !== (nick || null) ||
-           lastMessage.peerId !== (peerId || null) ||
-           lastMessage.dest !== (dest || null) ||
-           !time || !lastMessage.time) {
-            doHeader = true;
-        } else {
-            let delta = time.getTime() - lastMessage.time.getTime();
-            doHeader = delta < 0 || delta > 60000;
-        }
-
-        if(doHeader) {
-            let header = document.createElement('p');
-            let user = document.createElement('span');
-            let u = dest && serverConnection.users[dest];
-            let name = u ? chatName(dest, u.username) : '';
-            user.textContent = dest ?
-                `${shown} \u2192 ${name || '(anon)'}` :
-                shown;
-            user.classList.add('message-user');
-            header.appendChild(user);
-            header.classList.add('message-header');
-            container.appendChild(header);
-            if(time) {
-                let tm = document.createElement('span');
-                tm.textContent = formatTime(time);
-                tm.classList.add('message-time');
-                header.appendChild(tm);
-            }
-        }
-
-        let p = document.createElement('p');
-        p.appendChild(body);
-        p.classList.add('message-content');
-        container.appendChild(p);
-        lastMessage.nick = (nick || null);
-        lastMessage.peerId = peerId;
-        lastMessage.dest = (dest || null);
-        lastMessage.time = (time || null);
-    } else {
-        let asterisk = document.createElement('span');
-        asterisk.textContent = '*';
-        asterisk.classList.add('message-me-asterisk');
-        let user = document.createElement('span');
-        user.textContent = shown;
-        user.classList.add('message-me-user');
-        body.classList.add('message-me-content');
-        container.appendChild(asterisk);
-        container.appendChild(user);
-        container.appendChild(body);
-        container.classList.add('message-me');
-        lastMessage = {};
-    }
-    // Said in words, on the message, and on every one of them: a colour
-    // alone is a convention the reader has to have been taught, and a run of
-    // messages from one person draws only one header to hang it off. (Sozvon)
-    if(unencrypted) {
-        container.classList.add('message-unencrypted');
-        let tag = document.createElement('span');
-        tag.textContent = Sozvon.i18n.t('chat.unencrypted');
-        tag.title = Sozvon.i18n.t('chat.unencryptedTitle');
-        tag.classList.add('message-unencrypted-tag');
-        footer.appendChild(tag);
-    }
-    container.appendChild(footer);
-
-    let box = document.getElementById('box');
-    box.appendChild(row);
-    if(box.scrollHeight > box.clientHeight) {
-        box.scrollTop = box.scrollHeight - box.clientHeight;
-    }
-
-    return;
-}
-
-/**
- * @param {HTMLElement} elt
- */
-function chatMessageMenu(elt) {
-    if(!(serverConnection && serverConnection.permissions &&
-         serverConnection.permissions.indexOf('op') >= 0))
-        return;
-
-    let messageId = elt.dataset.id;
-    let peerId = elt.dataset.peerId;
-    if(!peerId)
-        return;
-    let username = elt.dataset.username;
-    let u = username || 'user';
-
-    let items = [];
-    if(messageId)
-        items.push({label: 'Delete message', onClick: () => {
-            serverConnection.groupAction('clearchat', {
-                id: messageId,
-                userId: peerId,
-            });
-        }});
-    items.push({label: `Delete all from ${u}`,
-                onClick: () => {
-                    serverConnection.groupAction('clearchat', {
-                        userId: peerId,
-                    });
-                }});
-    items.push({label: `Identify ${u}`, onClick: () => {
-        serverConnection.userAction('identify', peerId);
-    }});
-    items.push({label: `Kick out ${u}`, onClick: () => {
-        serverConnection.userAction('kick', peerId);
-    }});
-
-    /** @ts-ignore */
-    new Contextual({
-        items: items,
-    });
-}
-
-/**
- * @param {string|HTMLElement} message
- */
-function setCaption(message) {
-    let container = document.getElementById('captions-container');
-    let captions = document.getElementById('captions');
-    if(!message) {
-        captions.replaceChildren();
-        container.classList.add('invisible');
-    } else {
-        if(message instanceof HTMLElement)
-            captions.replaceChildren(message);
-        else
-            captions.textContent = message;
-        container.classList.remove('invisible');
-    }
-}
-
-let captionsTimer = null;
-
-/**
- * @param {string|HTMLElement} message
- */
-function displayCaption(message) {
-    if(captionsTimer !== null) {
-        clearTimeout(captionsTimer);
-        captionsTimer = null;
-    }
-    setCaption(message);
-    captionsTimer = setTimeout(() => setCaption(null), 3000);
-}
-
-/**
- * @param {string|HTMLElement} message
- */
-function localMessage(message) {
-    return addToChatbox(null, null, null, null, new Date(), false, false, '', message);
-}
-
-/**
- * @param {string} [id]
- * @param {string} [userId]
- */
-function clearChat(id, userId) {
-    lastMessage = {};
-
-    let box = document.getElementById('box');
-    if(!id && !userId) {
-        box.textContent = '';
-        return;
-    }
-
-    let elts = box.children;
-    let i = 0;
-    while(i < elts.length) {
-        let row = elts.item(i);
-        if(row instanceof HTMLDivElement) {
-            let div = row.firstChild;
-            if(div instanceof HTMLDivElement)
-                if((!id || div.dataset.id === id) &&
-                   div.dataset.peerId === userId) {
-                    box.removeChild(row);
-                    continue;
-                }
-        }
-        i++;
-    }
 }
 
 /**
@@ -10498,7 +9136,7 @@ commands.help = {
                 continue;
             cs.push(`/${cmd}${c.parameters?' ' + c.parameters:''}: ${c.description}`);
         }
-        localMessage(cs.sort().join('\n'));
+        displayMessage(cs.sort().join('\n'));
     }
 };
 
@@ -10516,7 +9154,7 @@ commands.set = {
             let s = "";
             for(let key in settings)
                 s = s + `${key}: ${JSON.stringify(settings[key])}\n`;
-            localMessage(s);
+            displayMessage(s);
             return;
         }
         let p = parseCommand(r);
@@ -10547,14 +9185,6 @@ commands.leave = {
         wantConnected = false;
         stopReconnect();
         serverConnection.close();
-    }
-};
-
-commands.clear = {
-    predicate: operatorPredicate,
-    description: 'clear the chat history',
-    f: (c, r) => {
-        serverConnection.groupAction('clearchat');
     }
 };
 
@@ -10818,39 +9448,11 @@ function findUserId(user) {
 
     for(let id in serverConnection.users) {
         let u = serverConnection.users[id];
-        if(u && (u.username === user || shownName(id, u.username) === user))
+        if(u && u.username === user)
             return id;
     }
     return null;
 }
-
-commands.msg = {
-    parameters: 'user message',
-    description: 'send a private message',
-    f: (c, r) => {
-        let p = parseCommand(r);
-        if(!p[0])
-            throw new Error('/msg requires parameters');
-        let id = findUserId(p[0]);
-        if(!id)
-            throw new Error(`Unknown user ${p[0]}`);
-        // A private message is an ordinary chat message with a recipient on
-        // it: the server reads it like any other.  The encrypted channel
-        // carries no such thing -- it has exactly one other end -- so where
-        // encryption is required there is nothing to fall back to. (Sozvon)
-        if(!mayChatInClear())
-            throw new Error(Sozvon.i18n.t(serverConnection.e2ee.require ?
-                                          'e2ee.privateBlocked' :
-                                          'e2ee.clearNotAgreed'));
-        serverConnection.chat('', id, p[1]);
-        // You are the sender, so you go in the peerId slot: an empty one is
-        // read as "this did not come from a person" and drawn as a system
-        // notice.  The message id stays empty -- the server assigns one to
-        // the message it relays, and this is the local echo of it.
-        addToChatbox(null, serverConnection.id, id, serverConnection.username,
-                     new Date(), false, false, '', p[1]);
-    }
-};
 
 /**
    @param {string} c
@@ -10914,20 +9516,6 @@ commands.present = {
 commands.unpresent = {
     parameters: 'user',
     description: 'revoke the right to present',
-    predicate: operatorPredicate,
-    f: userCommand,
-};
-
-commands.shutup = {
-    parameters: 'user',
-    description: 'revoke the right to send chat messages',
-    predicate: operatorPredicate,
-    f: userCommand,
-};
-
-commands.unshutup = {
-    parameters: 'user',
-    description: 'give the right to send chat messages',
     predicate: operatorPredicate,
     f: userCommand,
 };
@@ -11114,149 +9702,17 @@ async function relayTest() {
 
 commands['relay-test'] = {
     f: async (c, r) => {
-        localMessage('Relay test in progress...');
+        displayMessage('Relay test in progress...');
         try {
             let s = Date.now();
             let rtt = await relayTest();
             let e = Date.now();
-            localMessage(`Relay test successful in ${e-s}ms, RTT ${rtt}ms`);
+            displayMessage(`Relay test successful in ${e-s}ms, RTT ${rtt}ms`);
         } catch(e) {
-            localMessage(`Relay test failed: ${e}`);
+            displayMessage(`Relay test failed: ${e}`);
         }
     }
 }
-
-function handleInput() {
-    let input = /** @type {HTMLTextAreaElement} */
-        (document.getElementById('input'));
-    let data = input.value;
-    input.value = '';
-
-    let message, me;
-
-    if(data === '')
-        return;
-
-    if(data[0] === '/') {
-        if(data.length > 1 && data[1] === '/') {
-            message = data.slice(1);
-            me = false;
-        } else {
-            let cmd, rest;
-            let space = data.indexOf(' ');
-            if(space < 0) {
-                cmd = data.slice(1);
-                rest = '';
-            } else {
-                cmd = data.slice(1, space);
-                rest = data.slice(space + 1);
-            }
-
-            if(cmd === 'me') {
-                message = rest;
-                me = true;
-            } else {
-                let c = commands[cmd];
-                if(!c) {
-                    displayError(
-                        `Unknown command /${cmd}, type /help for help`
-                    );
-                    return;
-                }
-                if(c.predicate) {
-                    let s = c.predicate();
-                    if(s) {
-                        displayError(s);
-                        return;
-                    }
-                }
-                try {
-                    c.f(cmd, rest);
-                } catch(e) {
-                    console.error(e);
-                    displayError(e);
-                }
-                return;
-            }
-        }
-    } else {
-        message = data;
-        me = false;
-    }
-
-    if(!serverConnection || !serverConnection.socket) {
-        displayError(Sozvon.i18n.t('toast.notConnected'));
-        return;
-    }
-
-    let kind = me ? 'me' : '';
-
-    /**
-     * Send the message as an ordinary chat message, which the server reads
-     * and stores.  In a group that requires end-to-end encryption that is not
-     * an acceptable fallback: nothing leaves the browser and the user is told
-     * so, rather than the message reaching the server in clear while the
-     * interface still offers an encrypted call. (Sozvon)
-     */
-    function sendCleartext() {
-        if(!mayChatInClear()) {
-            displayError(Sozvon.i18n.t(serverConnection.e2ee.require ?
-                                       'e2ee.chatBlocked' :
-                                       'e2ee.clearNotAgreed'));
-            // The box was emptied when this message was taken from it; hand
-            // the text back unless the user has started typing something else.
-            if(input.value === '')
-                input.value = data;
-            return;
-        }
-        serverConnection.chat(kind, '', message);
-    }
-
-    try {
-        let e2ee = serverConnection.e2ee;
-        if(e2eeActive() && e2ee && e2ee.canChat()) {
-            // Two-party encrypted call: send the text over the (un-stored)
-            // user-message channel and echo it locally, so the server never
-            // sees the cleartext nor keeps it in chat history.
-            e2ee.sendChat(kind, message).then(function(sent) {
-                if(sent) {
-                    addToChatbox(null, serverConnection.id, '',
-                                 serverConnection.username, new Date(),
-                                 false, false, kind, message);
-                } else if(sent === null) {
-                    // Written in an encrypted call that ended before it
-                    // went out: not sent at all, rather than sent to the
-                    // server in its place.
-                    displayError(Sozvon.i18n.t('e2ee.chatLost'));
-                    if(input.value === '')
-                        input.value = data;
-                } else {
-                    sendCleartext();
-                }
-            }).catch(function(err) {
-                console.error(err);
-                sendCleartext();
-            });
-        } else {
-            sendCleartext();
-        }
-    } catch(e) {
-        console.error(e);
-        displayError(e);
-    }
-}
-
-document.getElementById('inputform').onsubmit = function(e) {
-    e.preventDefault();
-    handleInput();
-};
-
-document.getElementById('input').onkeypress = function(e) {
-    if(e.key === 'Enter' && !e.ctrlKey && !e.shiftKey && !e.metaKey) {
-        e.preventDefault();
-        handleInput();
-    }
-};
 
 /**
  * @param {unknown} message
@@ -12004,16 +10460,6 @@ document.getElementById('rejoinbutton').onclick = function(e) {
     serverConnect();
 };
 
-// Sozvon: the user agrees to go on without end-to-end encryption in a call
-// that has lost it.  Media is left as it is: whatever is still published goes
-// on, now in clear, and what the refusal closed is the user's to turn on.
-document.getElementById('e2ee-continue-clear').onclick = function(e) {
-    e.preventDefault();
-    let e2ee = serverConnection && serverConnection.e2ee;
-    if(e2ee)
-        e2ee.continueInClear();
-};
-
 // Sozvon: bypass the quick rejoin to log in as someone else. reconnectLastJoin
 // is left alone -- a later hang-up of the new session offers its own rejoin.
 document.getElementById('rejoin-other-link').onclick = function(e) {
@@ -12054,9 +10500,6 @@ function closeNav() {
 function togglePanel() {
     document.getElementById("left-sidebar").classList.toggle("active");
     document.getElementById("mainrow").classList.toggle("full-width-active");
-    if(panelVisible())
-        unreadChat = false;   // opening the panel marks the chat seen
-    refreshPanelAlert();
     resizePeers();   // the video area changed width, re-fit the grid
 }
 
@@ -12228,33 +10671,6 @@ makeSwipeDismissible('sidebarnav', 1,
  *
  * @param {MouseEvent} e
  */
-function panelResizer(e) {
-    e.preventDefault();
-    let users = document.getElementById('users');
-    let chat = document.getElementById('chat');
-    let startY = e.clientY;
-    let startH = users.getBoundingClientRect().height;
-    let total = startH + chat.getBoundingClientRect().height;
-    function onMove(ev) {
-        let h = startH + (ev.clientY - startY);
-        // keep a sensible minimum for each half
-        h = Math.max(80, Math.min(h, total - 120));
-        // The default max-height caps the list at 45% of the panel; a drag is
-        // an explicit choice, so let it out of that cap.
-        users.style.maxHeight = 'none';
-        users.style.flex = '0 0 ' + h + 'px';
-        chat.style.flex = '1 1 0';
-    }
-    function onUp() {
-        document.documentElement.removeEventListener('mousemove', onMove, false);
-        document.documentElement.removeEventListener('mouseup', onUp, false);
-    }
-    document.documentElement.addEventListener('mousemove', onMove, false);
-    document.documentElement.addEventListener('mouseup', onUp, false);
-}
-
-document.getElementById('panel-resizer').addEventListener('mousedown', panelResizer, false);
-
 document.getElementById('openside').onclick = function(e) {
       e.preventDefault();
       if (document.body.classList.contains('drawer-open')) {
@@ -12269,21 +10685,6 @@ document.getElementById('openside').onclick = function(e) {
 document.getElementById('clodeside').onclick = function(e) {
     e.preventDefault();
     closeNav();
-};
-
-document.getElementById('collapse-video').onclick = function(e) {
-    e.preventDefault();
-    setVisibility('collapse-video', false);
-    setVisibility('show-video', true);
-    hideVideo(true);
-};
-
-document.getElementById('show-video').onclick = function(e) {
-    e.preventDefault();
-    setVisibility('video-container', true);
-    setVisibility('collapse-video', true);
-    setVisibility('show-video', false);
-    scheduleChromeHide();   // video back on screen: re-arm auto-immersive (Sozvon)
 };
 
 /** Whether the people+chat panel was open when we last went immersive, so it
@@ -12442,7 +10843,7 @@ document.getElementById('right').addEventListener('click', function(e) {
     // Leave the on-video controls, the floating chat / show-video buttons and
     // any real buttons, links or fields to do their own job.
     if(target.closest(
-        '.video-controls, .top-video-controls, .chat-btn, .show-video, ' +
+        '.video-controls, .top-video-controls, ' +
         'button, a, input, select, textarea, .self-controls-pill'))
         return;
     // A tap on the draggable self-thumbnail is for moving it, not for toggling
@@ -12612,27 +11013,17 @@ async function serverConnect() {
         if(!reconnecting && !(wantConnected && reconnectLastJoin))
             displayError(e);
     };
-    serverConnection.onpeerconnection = onPeerConnection;
     serverConnection.onbeforeclose = noteSentMedia;
     serverConnection.onclose = gotClose;
     serverConnection.onresumed = gotResumed;
-    serverConnection.onaudioprobe = gotAudioProbe;
     serverConnection.onsendertiming = gotSenderTimingRequest;
     serverConnection.ondownstream = gotDownStream;
     serverConnection.onuser = gotUser;
     serverConnection.onknock = gotKnock;
     serverConnection.onknockrefused = gotKnockRefused;
     serverConnection.onjoined = gotJoined;
-    serverConnection.onchat = gotChat;
     serverConnection.onusermessage = gotUserMessage;
     serverConnection.onfiletransfer = gotFileTransfer;
-    if(typeof SozvonE2EE !== 'undefined') {
-        serverConnection.e2ee = new SozvonE2EE(serverConnection);
-        serverConnection.e2ee.wasEncrypted = e2eeWasEncrypted;
-        serverConnection.e2ee.onsas = gotE2EESas;
-        serverConnection.e2ee.onstate = gotE2EEState;
-    }
-
     let url = groupStatus.endpoint;
     if(!url) {
         console.warn("no endpoint in status");
@@ -12930,8 +11321,7 @@ async function start() {
     let parms = new URLSearchParams(window.location.search);
     // A name the inviter put after '#', which browsers never send to the
     // server: offered as the guest's name below. (Sozvon)
-    let hashName = guestNameApi() ?
-        guestNameApi().nameFromHash(window.location.hash) : '';
+    let hashName = '';
     if(window.location.search || window.location.hash)
         window.history.replaceState(null, '', window.location.pathname);
     setTitle(groupStatus.displayName || capitalise(group));

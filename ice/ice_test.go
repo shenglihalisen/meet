@@ -8,11 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/pion/webrtc/v4"
-
-	"github.com/leyvanah/sozvon/turnserver"
 )
 
 func TestPassword(t *testing.T) {
@@ -69,7 +66,6 @@ func TestHMAC(t *testing.T) {
 
 func TestICEConfiguration(t *testing.T) {
 	ICEFilename = "/tmp/no/such/file"
-	turnserver.Address = ""
 
 	conf := ICEConfiguration()
 	if conf == nil {
@@ -82,16 +78,6 @@ func TestICEConfiguration(t *testing.T) {
 
 	if len(conf.ICEServers) != 0 {
 		t.Errorf("len(ICEServers) = %v", len(conf.ICEServers))
-	}
-}
-
-func TestRelayTest(t *testing.T) {
-	ICEFilename = "/tmp/no/such/file"
-	turnserver.Address = ""
-
-	_, err := RelayTest(200 * time.Millisecond)
-	if err == nil || !os.IsTimeout(err) {
-		t.Errorf("Relay test returned %v", err)
 	}
 }
 
@@ -108,13 +94,12 @@ func TestClientsOnly(t *testing.T) {
 	]`)
 	f.Close()
 
-	saved, savedRelay := ICEFilename, ICERelayOnly
+	saved := ICEFilename
 	defer func() {
-		ICEFilename, ICERelayOnly = saved, savedRelay
+		ICEFilename = saved
 		Update()
 	}()
 	ICEFilename = f.Name()
-	ICERelayOnly = true
 	Update()
 
 	urls := func(c *webrtc.Configuration) []string {
@@ -133,9 +118,5 @@ func TestClientsOnly(t *testing.T) {
 		"turn:relay.example:3479?transport=udp",
 		"turns:relay.example:5349?transport=tcp"}) {
 		t.Errorf("clients are offered %v, want both relays", got)
-	}
-	if server.ICETransportPolicy != webrtc.ICETransportPolicyRelay ||
-		client.ICETransportPolicy != webrtc.ICETransportPolicyRelay {
-		t.Errorf("relay-only must hold on both sides")
 	}
 }

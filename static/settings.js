@@ -36,7 +36,6 @@
  * @property {string} [filter]
  * @property {boolean} [preprocessing]
  * @property {boolean} [hqaudio]
- * @property {boolean} [forceRelay]
  * @property {string} [viewMode] - Sozvon: "grid" or "speaker"
  * @property {boolean} [selfHidden] - Sozvon: self-view hidden by the eye button
  * @property {string} [videoRotation] - Sozvon: fixed offset for mobile orientation

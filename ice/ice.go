@@ -15,7 +15,6 @@ import (
 
 	"github.com/pion/webrtc/v4"
 
-	"github.com/leyvanah/sozvon/turnserver"
 )
 
 type Server struct {
@@ -72,7 +71,6 @@ func getServer(server Server) (webrtc.ICEServer, error) {
 }
 
 var ICEFilename string
-var ICERelayOnly bool
 
 type configuration struct {
 	conf      webrtc.Configuration
@@ -87,15 +85,11 @@ func Update() *configuration {
 	var cf webrtc.Configuration
 	var clientServers []webrtc.ICEServer
 
-	found := false
 	if ICEFilename != "" {
-		found = true
 		file, err := os.Open(ICEFilename)
 		if err != nil {
 			if !errors.Is(err, os.ErrNotExist) {
 				log.Printf("Open %v: %v", ICEFilename, err)
-			} else {
-				found = false
 			}
 		} else {
 			defer file.Close()
@@ -117,18 +111,6 @@ func Update() *configuration {
 				}
 			}
 		}
-	}
-
-	err := turnserver.StartStop(!found)
-	if err != nil {
-		log.Printf("TURN: %v", err)
-	}
-
-	cf.ICEServers = append(cf.ICEServers, turnserver.ICEServers()...)
-	clientServers = append(clientServers, turnserver.ICEServers()...)
-
-	if ICERelayOnly {
-		cf.ICETransportPolicy = webrtc.ICETransportPolicyRelay
 	}
 
 	client := cf
@@ -163,106 +145,4 @@ func ICEConfiguration() *webrtc.Configuration {
 // differs from ICEConfiguration by the servers marked clientsOnly.  (Sozvon)
 func ClientICEConfiguration() *webrtc.Configuration {
 	return &current().client
-}
-
-func RelayTest(timeout time.Duration) (time.Duration, error) {
-
-	conf := ICEConfiguration()
-	conf2 := *conf
-	conf2.ICETransportPolicy = webrtc.ICETransportPolicyRelay
-
-	var s webrtc.SettingEngine
-	s.SetHostAcceptanceMinWait(0)
-	s.SetSrflxAcceptanceMinWait(0)
-	s.SetPrflxAcceptanceMinWait(0)
-	s.SetRelayAcceptanceMinWait(0)
-	api := webrtc.NewAPI(webrtc.WithSettingEngine(s))
-
-	pc1, err := api.NewPeerConnection(conf2)
-	if err != nil {
-		return 0, err
-	}
-	defer pc1.Close()
-	pc2, err := api.NewPeerConnection(*conf)
-	if err != nil {
-		return 0, err
-	}
-	defer pc2.Close()
-
-	pc1.OnICECandidate(func(c *webrtc.ICECandidate) {
-		if c != nil {
-			pc2.AddICECandidate(c.ToJSON())
-		}
-	})
-	pc2.OnICECandidate(func(c *webrtc.ICECandidate) {
-		if c != nil {
-			pc1.AddICECandidate(c.ToJSON())
-		}
-	})
-
-	d1, err := pc1.CreateDataChannel("loopback", nil)
-	if err != nil {
-		return 0, err
-	}
-
-	ch1 := make(chan error, 1)
-	d1.OnOpen(func() {
-		err := d1.Send([]byte(time.Now().Format(time.RFC3339Nano)))
-		if err != nil {
-			select {
-			case ch1 <- err:
-			default:
-			}
-		}
-	})
-
-	offer, err := pc1.CreateOffer(nil)
-	if err != nil {
-		return 0, err
-	}
-	err = pc1.SetLocalDescription(offer)
-	if err != nil {
-		return 0, err
-	}
-	err = pc2.SetRemoteDescription(*pc1.LocalDescription())
-	if err != nil {
-		return 0, err
-	}
-	answer, err := pc2.CreateAnswer(nil)
-	if err != nil {
-		return 0, err
-	}
-	err = pc2.SetLocalDescription(answer)
-	if err != nil {
-		return 0, err
-	}
-	err = pc1.SetRemoteDescription(*pc2.LocalDescription())
-	if err != nil {
-		return 0, err
-	}
-
-	ch2 := make(chan string, 1)
-	pc2.OnDataChannel(func(d2 *webrtc.DataChannel) {
-		d2.OnMessage(func(msg webrtc.DataChannelMessage) {
-			select {
-			case ch2 <- string(msg.Data):
-			default:
-			}
-		})
-	})
-
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	select {
-	case err := <-ch1:
-		return 0, err
-	case msg := <-ch2:
-		tm, err := time.Parse(time.RFC3339Nano, msg)
-		if err != nil {
-			return 0, err
-		}
-		return time.Since(tm), nil
-	case <-timer.C:
-		return 0, os.ErrDeadlineExceeded
-	}
 }

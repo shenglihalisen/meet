@@ -221,9 +221,9 @@ test('every full-room code the server sends has a translated message', () => {
         path.join(staticDir, '..', 'group', 'group.go'), 'utf8');
     const codes = [...go.matchAll(/&FullError\{\s*Code:\s*"([^"]+)"/g)]
         .map(m => m[1]);
-    assert.ok(codes.length >= 3,
+    assert.ok(codes.length >= 2,
         `found ${codes.length} FullError codes in group/group.go; ` +
-        'expected at least three — this test locates them by ' +
+        'expected at least two — this test locates them by ' +
         '`&FullError{ Code: "..."` and needs updating');
 
     const js = fs.readFileSync(path.join(staticDir, 'galene.js'), 'utf8');

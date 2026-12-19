@@ -40,25 +40,6 @@
          its messages when the connection is slow.  Styled in common.css
          because the CSP forbids inline <style>. -->
     <div id="app-loading"><div class="app-spinner"></div></div>
-    <!-- Shown when this call cannot be encrypted and may not go on in clear:
-         either the group requires end-to-end encryption, or the room has had
-         an encrypted call and the user has not agreed to go on without it
-         (then with a button to agree).  One reason line is shown under it,
-         the one matching the state's own detail; the rest stay hidden.
-         Toggled by enforceE2EEMediaPolicy() in galene.js. -->
-    <div id="e2ee-block-overlay" class="e2ee-block-overlay invisible" role="alert" hidden>
-      <div class="e2ee-block-card">
-        <i class="fas fa-unlock" aria-hidden="true"></i>
-        <p id="e2ee-block-consent" class="invisible" data-i18n="e2ee.consentOverlay">This call was end-to-end encrypted and can now only go on without encryption. Nothing goes out unencrypted until you decide.</p>
-        <p id="e2ee-block-required" data-i18n="e2ee.blockedOverlay">Unencrypted connections are blocked in this room, and this call cannot be end-to-end encrypted, so nothing is being sent.</p>
-        <p id="e2ee-why-multipeer" class="e2ee-block-why invisible" data-i18n="e2ee.blockedWhy.multipeer">There are more than two people here, and this encryption covers exactly two.</p>
-        <p id="e2ee-why-unsupported" class="e2ee-block-why invisible" data-i18n="e2ee.blockedWhy.unsupported">This browser cannot encrypt a call. Update it, or open the link in a current Chrome, Edge, Firefox or Safari.</p>
-        <p id="e2ee-why-peer-unsupported" class="e2ee-block-why invisible" data-i18n="e2ee.blockedWhy.peerUnsupported">The other person's browser cannot encrypt a call. Ask them to update it, or to open the link in a current Chrome, Edge, Firefox or Safari.</p>
-        <p id="e2ee-why-transform" class="e2ee-block-why invisible" data-i18n="e2ee.blockedWhy.transform">The encryption could not be started in this browser.</p>
-        <p id="e2ee-block-consent-hint" class="e2ee-block-why invisible" data-i18n="e2ee.consentHint">If you did not expect this, leave the call: somebody may be trying to listen in.</p>
-        <button type="button" id="e2ee-continue-clear" class="btn btn-default e2ee-block-button invisible" data-i18n="e2ee.continueInClear">Continue without encryption</button>
-      </div>
-    </div>
     <!-- Shown when the browser cannot do video calls (missing/broken WebRTC,
          e.g. Xiaomi Mi Browser).  Toggled by showBrowserUnsupported(). -->
     <div id="browser-unsupported-overlay" class="browser-unsupported-overlay invisible" role="alert" hidden>
@@ -103,29 +84,11 @@
             </button>
           </div>
           <div id="users"></div>
-          <div id="panel-resizer" title="Resize"></div>
-          <div id="chat">
-            <div id="chatbox">
-              <div id="box"></div>
-              <div class="reply">
-                <form id="inputform">
-                  <textarea id="input" class="form-reply" data-i18n-placeholder="chat.placeholder" placeholder="Message"></textarea>
-                  <button id="inputbutton" type="submit" class="btn btn-default" title="Send" data-i18n-title="chat.send">
-                    <i class="fas fa-paper-plane" aria-hidden="true"></i>
-                  </button>
-                </form>
-              </div>
-            </div>
-          </div>
         </nav>
         <div class="container">
           <header>
             <nav class="topnav navbar navbar-expand navbar-light fixed-top">
               <div id="header">
-                <span id="e2ee-indicator" class="e2ee-indicator invisible" title="">
-                  <i class="fas fa-lock" aria-hidden="true"></i>
-                  <span id="e2ee-sas" class="e2ee-sas"></span>
-                </span>
                 <!-- Sozvon: how long the call has been running, counted from
                      the moment a second person joined.  Lives in #header so it
                      is hidden on every pre-join screen for free (body.pre-join
@@ -179,11 +142,9 @@
                   </button>
                 </li>
                 <li>
-                  <div class="collapse panel-toggle" title="People &amp; chat" data-i18n-title="nav.panel" id="sidebarCollapse">
+                  <div class="collapse panel-toggle" title="People" data-i18n-title="nav.panel" id="sidebarCollapse">
                     <span class="panel-toggle-icon">
                       <i class="fas fa-user" aria-hidden="true"></i>
-                      <i class="fas fa-comment panel-toggle-badge" aria-hidden="true"></i>
-                      <span class="panel-toggle-dot" aria-hidden="true"></span>
                     </span>
                   </div>
                 </li>
@@ -203,12 +164,6 @@
           </header>
           <div class="row full-width" id="mainrow">
             <div class="coln-right" id="right">
-              <span class="show-video blink invisible" id="show-video">
-                <i class="fas fa-exchange-alt" aria-hidden="true"></i>
-              </span>
-              <div class="chat-btn collapse-video invisible" id="collapse-video">
-                <i class="far fa-comment-alt icon-chat" title="Hide video and show chat"></i>
-              </div>
               <div class="video-container invisible" id="video-container">
                 <div id="expand-video" class="expand-video">
                   <div id="peers"></div>
@@ -233,9 +188,6 @@
                   <p class="stage-note invisible" id="stage-note"
                      data-i18n="stage.onlyYou">You are the only one here.</p>
                 </div>
-              </div>
-              <div id="captions-container" class="invisible">
-                <div id="captions"></div>
               </div>
               <div class="login-container invisible" id="login-container">
                 <div class="login-box">
@@ -272,6 +224,7 @@
                       This is a private room. Enter your name below and the
                       host will let you in.
                     </p>
+
                     <div id="userform">
                       <label for="username" data-i18n="login.username">Username</label>
                       <input id="username" type="text" name="username"
@@ -881,6 +834,10 @@
       </form>
     </dialog>
 
+    <!-- Legacy chat message box: only file-transfer notices use it after the
+         chat panel was removed.  Kept hidden so they still work without a UI. -->
+    <div id="box" hidden></div>
+
     <script src="/signalling-resume.js" defer></script>
     <!-- [Sozvon fork] The signalling transport, which may be a websocket or
          an event stream when the gateway refuses the upgrade. -->
@@ -892,10 +849,7 @@
     <!-- Deployment theme hook: runs after i18n.js so it can call
          Sozvon.i18n.override(); a no-op in the stock distribution. -->
     <script src="/theme/theme.js" defer></script>
-    <script src="/e2ee-crypto.js" defer></script>
     <script src="/connection-quality.js" defer></script>
-    <script src="/guest-name.js" defer></script>
-    <script src="/turn-fallback.js" defer></script>
     <script src="/ice-recovery.js" defer></script>
     <script src="/bitrate-control.js" defer></script>
     <script src="/mic-recovery.js" defer></script>
@@ -904,7 +858,6 @@
     <script src="/media-incidents.js" defer></script>
     <script src="/away.js" defer></script>
     <script src="/password-change.js" defer></script>
-    <script src="/e2ee.js" defer></script>
     <script src="/settings.js" defer></script>
     <script src="/framing.js" defer></script>
     <script src="/filter.js" defer></script>

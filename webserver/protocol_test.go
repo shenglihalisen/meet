@@ -209,9 +209,8 @@ func TestJoinOrdinaryGroup(t *testing.T) {
 	if m.Status == nil || m.Status.Name != "plain" {
 		t.Errorf("status %v", m.Status)
 	}
-	if m.Status.Lobby || m.Status.E2EE {
-		t.Errorf("plain group advertises lobby=%v e2ee=%v",
-			m.Status.Lobby, m.Status.E2EE)
+	if m.Status.Lobby {
+		t.Errorf("plain group advertises lobby=%v", m.Status.Lobby)
 	}
 }
 
@@ -403,80 +402,6 @@ func TestLobbyWithoutOperatorRefuses(t *testing.T) {
 	}
 }
 
-// The group's encryption policy has to reach the client: the browser decides
-// whether to encrypt from this status alone.
-func TestE2EEStatusIsAdvertised(t *testing.T) {
-	setupProtocol(t)
-	writeGroup(t, "crypto", `{
-	    "public": true,
-	    "e2ee": true,
-	    "require-e2ee": true,
-	    "wildcard-user": {"password": {"type": "wildcard"},
-	                      "permissions": "present"}
-	}`)
-
-	c := dialWS(t, "guest-crypto")
-	m := c.join("crypto", "guest", "")
-	if m.Kind != "join" {
-		t.Fatalf("join: %v (%v)", m.Kind, value(m))
-	}
-	if !m.Status.E2EE || !m.Status.RequireE2EE {
-		t.Errorf("status e2ee=%v requireE2ee=%v, want both true",
-			m.Status.E2EE, m.Status.RequireE2EE)
-	}
-}
-
-// require-e2ee means the room can hold exactly two people, because the browser
-// encryption is pairwise.  A third participant must be turned away rather than
-// silently dropping the room to cleartext.
-func TestRequireE2EELimitsToTwo(t *testing.T) {
-	setupProtocol(t)
-	writeGroup(t, "crypto-two", `{
-	    "public": true,
-	    "e2ee": true,
-	    "require-e2ee": true,
-	    "wildcard-user": {"password": {"type": "wildcard"},
-	                      "permissions": "present"}
-	}`)
-
-	first := dialWS(t, "e2ee-1")
-	if m := first.join("crypto-two", "one", ""); m.Kind != "join" {
-		t.Fatalf("first: %v (%v)", m.Kind, value(m))
-	}
-	second := dialWS(t, "e2ee-2")
-	if m := second.join("crypto-two", "two", ""); m.Kind != "join" {
-		t.Fatalf("second: %v (%v)", m.Kind, value(m))
-	}
-
-	third := dialWS(t, "e2ee-3")
-	m := third.join("crypto-two", "three", "")
-	if m.Kind != "fail" {
-		t.Fatalf("third got %v, want fail", m.Kind)
-	}
-	if value(m) == "" {
-		t.Error("refusal carried no reason for the user")
-	}
-}
-
-// Without require-e2ee the cap does not apply: an advisory-encryption group is
-// an ordinary room.
-func TestE2EEWithoutRequireDoesNotCap(t *testing.T) {
-	setupProtocol(t)
-	writeGroup(t, "crypto-open", `{
-	    "public": true,
-	    "e2ee": true,
-	    "wildcard-user": {"password": {"type": "wildcard"},
-	                      "permissions": "present"}
-	}`)
-
-	for i, id := range []string{"open-1", "open-2", "open-3"} {
-		c := dialWS(t, id)
-		if m := c.join("crypto-open", id, ""); m.Kind != "join" {
-			t.Fatalf("client %v: %v (%v)", i, m.Kind, value(m))
-		}
-	}
-}
-
 // A per-client room of an operator hub is reachable only with the personal
 // link.  Without a token the inherited wildcard user must not open it, or every
 // hub's rooms would be world-accessible by guessing a slug.
@@ -522,10 +447,11 @@ func TestOperatorHubStatus(t *testing.T) {
 	}
 }
 
-// A child room is not itself a hub, and is forced into the lobby so the
-// operator vets every client.  Read through the running server rather than
-// through readDescription, because the client acts on the status, not the file.
-func TestOperatorRoomChildForcesLobby(t *testing.T) {
+// A child room is not itself a hub.  It is a per-client room reached by its
+// personal invite link, not a waiting room: a token holder goes straight in.
+// Read through the running server rather than through readDescription,
+// because the client acts on the status, not the file.
+func TestOperatorRoomChildNoLobby(t *testing.T) {
 	setupProtocol(t)
 	writeGroup(t, "hub-child", `{
 	    "operator-room": true,
@@ -538,8 +464,8 @@ func TestOperatorRoomChildForcesLobby(t *testing.T) {
 		t.Fatalf("operator could not join the child: %v (%v)",
 			m.Kind, value(m))
 	}
-	if !m.Status.Lobby {
-		t.Error("child room does not force the lobby")
+	if m.Status.Lobby {
+		t.Error("child room still forces the lobby")
 	}
 	if m.Status.OperatorRoom {
 		t.Error("child room advertises itself as a hub")

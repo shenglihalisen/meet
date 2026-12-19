@@ -97,12 +97,6 @@ var ErrGroupOneOnOne = &FullError{
 	Code: "group-one-on-one", Message: "Room is busy, try again later",
 }
 
-var ErrGroupE2EEFull = &FullError{
-	Code: "group-e2ee-full",
-	Message: "this group requires end-to-end encryption " +
-		"and is limited to two participants",
-}
-
 type KickError struct {
 	Id       string
 	Username *string
@@ -905,20 +899,6 @@ func (g *Group) seatErrorUnlocked(perms []string) error {
 		return ErrGroupOneOnOne
 	}
 
-	if g.description.E2EE && g.description.RequireE2EE &&
-		!g.description.OperatorRoom && len(g.clients) >= 2 {
-		// This group requires end-to-end encryption, which the web
-		// client can only provide between exactly two participants.
-		// Turn away anyone who would be the third (ops included, since
-		// a third op would break the pairwise encryption just the same)
-		// so the call cannot silently downgrade to cleartext.
-		// Operator rooms (hubs) are exempt: they serve a dashboard, not
-		// a call, so the two-participant limit doesn't apply there.  Child
-		// rooms of a hub inherit require-e2ee but have OperatorRoom=false,
-		// so the limit still protects 1-on-1 sessions.
-		return ErrGroupE2EEFull
-	}
-
 	return nil
 }
 
@@ -939,6 +919,13 @@ func AddClient(group string, c Client, creds ClientCredentials) (*Group, error) 
 		)
 		if err != nil {
 			return nil, err
+		}
+
+		// [Sozvon] A per-client child room of an operator hub is reachable
+		// only with its personal invite link (token); there is no waiting room.
+		if g.description.isOperatorRoomChild &&
+			!slices.Contains(perms, "op") && creds.Token == "" {
+			return nil, UserError("this link is not valid")
 		}
 
 		// [Sozvon fork] Speaker seats are capped.  A visitor holding the
@@ -1606,8 +1593,6 @@ type Status struct {
 	ClientCount       *int   `json:"clientCount,omitempty"`
 	CanChangePassword bool   `json:"canChangePassword,omitempty"`
 	Lobby             bool   `json:"lobby,omitempty"`
-	E2EE              bool   `json:"e2ee,omitempty"`
-	RequireE2EE       bool   `json:"requireE2ee,omitempty"`
 	OperatorRoom      bool   `json:"operatorRoom,omitempty"`
 	// OperatorRoomChild marks a per-client room of an operator hub.  The
 	// client needs to know: a token minted here would belong to the child
@@ -1664,8 +1649,6 @@ func (g *Group) Status(authentified bool, base *url.URL) Status {
 		AuthPortal:        desc.AuthPortal,
 		Description:       desc.Description,
 		Lobby:             desc.Lobby,
-		E2EE:              desc.E2EE,
-		RequireE2EE:       desc.E2EE && desc.RequireE2EE,
 		OperatorRoom:      desc.OperatorRoom,
 		OperatorRoomChild: desc.isOperatorRoomChild,
 	}

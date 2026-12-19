@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"log"
@@ -16,12 +17,12 @@ import (
 	"time"
 
 	"github.com/leyvanah/sozvon/diskwriter"
+	"github.com/leyvanah/sozvon/frpembed"
 	"github.com/leyvanah/sozvon/group"
 	"github.com/leyvanah/sozvon/ice"
 	"github.com/leyvanah/sozvon/limit"
 	"github.com/leyvanah/sozvon/rtpconn"
 	"github.com/leyvanah/sozvon/token"
-	"github.com/leyvanah/sozvon/turnserver"
 	"github.com/leyvanah/sozvon/webserver"
 )
 
@@ -55,6 +56,9 @@ func main() {
 	var icePublicAddress string
 	var udpLoopbackOnly bool
 	var showVersion bool
+	var frpConfig string
+	var noFrp bool
+	var frpStrict bool
 
 	flag.StringVar(&httpAddr, "http", ":8443", "web server `address`")
 	flag.StringVar(&webserver.StaticRoot, "static", "./static/",
@@ -88,13 +92,6 @@ func main() {
 	flag.BoolVar(&udpLoopbackOnly, "udp-loopback-only", false,
 		"bind the UDP multiplexer on loopback only (for UDP tunnels)")
 	flag.BoolVar(&group.UseMDNS, "mdns", false, "gather mDNS addresses")
-	flag.BoolVar(&ice.ICERelayOnly, "relay-only", false,
-		"require use of TURN relays for all media traffic")
-	flag.StringVar(&turnserver.Address, "turn", "auto",
-		"built-in TURN server `address` (\"\" to disable)")
-	flag.StringVar(&turnserver.TLSAddress, "turn-tls", "",
-		"offer TURN over TLS at `hostname`[:port], "+
-			"using the web server's certificate (default port 5349)")
 	flag.BoolVar(&bindStreamAddress, "sse-bind-address", false,
 		"accept an event-stream POST only from the address that opened it "+
 			"(turn on when clients are seen by their real addresses)")
@@ -106,7 +103,58 @@ func main() {
 			"no addresses, names or groups")
 	flag.BoolVar(&showVersion, "version", false,
 		"print the version and exit")
+	flag.StringVar(&frpConfig, "frp-config", "",
+		"comma-separated frpc configuration file(s); enables embedded frp tunnels")
+	flag.BoolVar(&noFrp, "no-frp", false,
+		"disable the embedded frp tunnels even if a frpc.toml is present")
+	flag.BoolVar(&frpStrict, "frp-strict", true,
+		"strict frpc configuration parsing")
 	flag.Parse()
+
+	// [Sozvon] Embedded frp client: a frpc.toml next to the executable, or
+	// -frp-config, enables the tunnel mode.  Everything below only fills
+	// values that the user did not set explicitly.
+	var frpLoaded *frpembed.Loaded
+	if !showVersion && !noFrp {
+		paths := frpConfigPaths(frpConfig)
+		if len(paths) > 0 {
+			loaded, err := frpembed.Load(paths, frpStrict)
+			if err != nil {
+				log.Fatalf("frp config: %v", err)
+			}
+			frpLoaded = loaded
+			explicit := map[string]bool{}
+			flag.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+			if !explicit["http"] {
+				httpAddr = "127.0.0.1:" + strconv.Itoa(loaded.HTTPPort)
+			}
+			if !explicit["udp-range"] {
+				udpRange = strconv.Itoa(loaded.UDPPort)
+			}
+			if !explicit["ice-public-address"] && loaded.PublicAddress != "" {
+				icePublicAddress = loaded.PublicAddress
+			}
+			if !explicit["udp-loopback-only"] {
+				udpLoopbackOnly = true
+			}
+			// Run from any directory (double-click): defaults as if the cwd
+			// were the executable's directory.
+			if dir := executableDir(); dir != "" {
+				if !explicit["static"] {
+					webserver.StaticRoot = filepath.Join(dir, "static") + string(os.PathSeparator)
+				}
+				if !explicit["data"] {
+					group.DataDirectory = filepath.Join(dir, "data")
+				}
+				if !explicit["groups"] {
+					group.Directory = filepath.Join(dir, "groups")
+				}
+				if !explicit["recordings"] {
+					diskwriter.Directory = filepath.Join(dir, "recordings")
+				}
+			}
+		}
+	}
 
 	// [Tunnel patch] These must be set before SetUDPMux and before any
 	// peer connection is created (i.e. before the web server starts).
@@ -196,6 +244,10 @@ func main() {
 		log.Printf("File descriptor limit is %v, please increase it!", n)
 	}
 
+	// zip files drop empty directories; the state file and recordings need them.
+	_ = os.MkdirAll(filepath.Join(group.DataDirectory, "var"), 0700)
+	_ = os.MkdirAll(diskwriter.Directory, 0700)
+
 	ice.ICEFilename = filepath.Join(group.DataDirectory, "ice-servers.json")
 	token.SetStatefulFilename(
 		filepath.Join(
@@ -209,23 +261,32 @@ func main() {
 
 	// causes the built-in server to start if required
 	ice.Update()
-	defer turnserver.Stop()
 
 	err = webserver.Serve(httpAddr, group.DataDirectory)
 	if err != nil {
 		log.Fatalf("Server: %v", err)
 	}
 
+	var frpSvc *frpembed.Service
+	if frpLoaded != nil {
+		var err error
+		frpSvc, err = frpembed.Start(context.Background(), frpLoaded)
+		if err != nil {
+			log.Fatalf("frp: %v", err)
+		}
+		log.Printf("frp: %s", frpLoaded.StringSummary())
+		go func() {
+			if e := <-frpSvc.Err(); e != nil {
+				log.Printf("frp stopped: %v", e)
+			}
+		}()
+	}
+
 	terminate := make(chan os.Signal, 1)
 	signal.Notify(terminate, syscall.SIGINT, syscall.SIGTERM)
 
-	go relayTest()
-
 	ticker := time.NewTicker(15 * time.Minute)
 	defer ticker.Stop()
-
-	slowTicker := time.NewTicker(12 * time.Hour)
-	defer slowTicker.Stop()
 
 	for {
 		select {
@@ -234,22 +295,55 @@ func main() {
 				group.Update()
 				token.Expire()
 			}()
-		case <-slowTicker.C:
-			go relayTest()
 		case <-terminate:
+			if frpSvc != nil {
+				frpSvc.Close()
+			}
 			webserver.Shutdown()
 			return
 		}
 	}
 }
 
-func relayTest() {
-	now := time.Now()
-	d, err := ice.RelayTest(20 * time.Second)
+func executableDir() string {
+	exe, err := os.Executable()
 	if err != nil {
-		log.Printf("Relay test failed: %v", err)
-		log.Printf("Perhaps you didn't configure a TURN server?")
-		return
+		return ""
 	}
-	log.Printf("Relay test successful in %v, RTT = %v", time.Since(now), d)
+	return filepath.Dir(exe)
+}
+
+func frpConfigPaths(explicit string) []string {
+	if strings.TrimSpace(explicit) != "" {
+		var out []string
+		for _, p := range strings.Split(explicit, ",") {
+			if p = strings.TrimSpace(p); p != "" {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
+	dir := executableDir()
+	candidates := []string{}
+	if dir != "" {
+		candidates = append(candidates, filepath.Join(dir, "frpc.toml"))
+	}
+	candidates = append(candidates, "frpc.toml")
+	for _, p := range candidates {
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+			return []string{p}
+		}
+	}
+	// MEFrp panel exports are named mefrpc_config_<n>.toml; accept them as
+	// exported (one file per tunnel) without renaming or merging.
+	for _, d := range []string{dir, ""} {
+		p := "mefrpc_config_*.toml"
+		if d != "" {
+			p = filepath.Join(d, p)
+		}
+		if matches, err := filepath.Glob(p); err == nil && len(matches) > 0 {
+			return matches
+		}
+	}
+	return nil
 }

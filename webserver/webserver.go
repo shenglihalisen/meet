@@ -32,7 +32,6 @@ import (
 	"github.com/leyvanah/sozvon/group"
 	"github.com/leyvanah/sozvon/rtpconn"
 	"github.com/leyvanah/sozvon/socket"
-	"github.com/leyvanah/sozvon/turnserver"
 )
 
 var server *http.Server
@@ -81,7 +80,6 @@ func Serve(address string, dataDir string) error {
 	// websocket upgrade carrying Origin or User-Agent.
 	http.HandleFunc("/sse/stream", sseStreamHandler)
 	http.HandleFunc("/sse/send", sseSendHandler)
-	http.HandleFunc("/public-groups.json", publicHandler)
 	http.HandleFunc("/galene-api/", apiHandler)
 	http.HandleFunc("/healthz", healthzHandler)
 	apk := filepath.Join(dataDir, "sozvon.apk")
@@ -109,10 +107,6 @@ func Serve(address string, dataDir string) error {
 			Prompt:     autocert.AcceptTOS,
 			HostPolicy: autocert.HostWhitelist(hosts...),
 		}
-		// The built-in TURN server offers TURN over TLS with the same
-		// certificate.  It starts before us, so it reads this at
-		// handshake time rather than now.  (Sozvon)
-		turnserver.Certificate = m.GetCertificate
 		s.TLSConfig = &tls.Config{
 			MinVersion:     tls.VersionTLS12,
 			GetCertificate: m.GetCertificate,
@@ -150,23 +144,12 @@ func Serve(address string, dataDir string) error {
 		get := func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 			return certificate.Get()
 		}
-		// Same certificate for the built-in TURN server's TLS
-		// listener; see the note above.  (Sozvon)
-		turnserver.Certificate = get
 		s.TLSConfig = &tls.Config{
 			MinVersion:     tls.VersionTLS12,
 			GetCertificate: get,
 		}
 	}
 
-	// -insecure leaves us no certificate to lend, so a TLS listener would
-	// accept connections and then fail every handshake.  Say so rather
-	// than let it look like a network problem.  (Sozvon)
-	if Insecure && turnserver.TLSAddress != "" {
-		log.Printf("Warning: -turn-tls needs a certificate, " +
-			"but -insecure means there is none; " +
-			"TURN over TLS will refuse every connection")
-	}
 	s.RegisterOnShutdown(func() {
 		group.Shutdown("server is shutting down")
 	})
@@ -507,20 +490,6 @@ func rootHandler(w http.ResponseWriter, r *http.Request, fh *fileHandler) {
 			groupHandler(w, r)
 			return
 		}
-		if r.URL.Path == "/" {
-			if redirect(w, r) {
-				return
-			}
-			g, err := group.Add(hub, nil)
-			if err != nil {
-				httpError(w, err)
-				return
-			}
-			status := g.Status(false, nil)
-			cspHeader(w, status.AuthServer)
-			serveFile(w, r, staticRoot, "galene.html")
-			return
-		}
 	}
 	fh.ServeHTTP(w, r)
 }
@@ -711,25 +680,6 @@ func groupStatusHandler(w http.ResponseWriter, r *http.Request) {
 
 	e := json.NewEncoder(w)
 	e.Encode(d)
-}
-
-func publicHandler(w http.ResponseWriter, r *http.Request) {
-	base, err := baseURL(r)
-	if err != nil {
-		log.Printf("couldn't determine group base: %v", err)
-		httpError(w, err)
-		return
-	}
-	w.Header().Set("content-type", "application/json")
-	w.Header().Set("cache-control", "no-cache")
-
-	if r.Method == "HEAD" {
-		return
-	}
-
-	g := group.GetPublic(base)
-	e := json.NewEncoder(w)
-	e.Encode(g)
 }
 
 // globalAdminMatch checks whether the given credentials match with an

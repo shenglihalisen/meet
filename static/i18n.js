@@ -115,7 +115,7 @@
             'operator.admitJoin': 'Admit & join',
             // Navigation / controls
             'nav.collapse': 'Collapse left panel',
-            'nav.panel': 'People & chat',
+            'nav.panel': 'People',
             'nav.camera': 'Camera',
             'nav.startVideo': 'Start video',
             'nav.stopVideo': 'Stop video',
@@ -219,7 +219,7 @@
             'msg.useCamera': 'Use the camera button to enable your camera or microphone.',
             'msg.serverSaid': 'The server said: {message}',
             // Landing page
-            'home.group': 'Group',
+            'home.group': 'Meeting number:',
             'home.join': 'Join',
             'home.publicGroups': 'Public groups',
             // Participant menu
@@ -450,7 +450,7 @@
             'operator.knockToast': '{who} 正在敲门——{room}',
             'operator.admitJoin': '允许并加入',
             'nav.collapse': '收起左侧面板',
-            'nav.panel': '成员与聊天',
+            'nav.panel': '成员',
             'nav.camera': '摄像头',
             'nav.startVideo': '开启视频',
             'nav.stopVideo': '关闭视频',
@@ -547,7 +547,7 @@
             'common.close': '关闭',
             'msg.useCamera': '使用摄像头按钮开启你的摄像头或麦克风。',
             'msg.serverSaid': '服务器提示：{message}',
-            'home.group': '群组',
+            'home.group': '会议号：',
             'home.join': '加入',
             'home.publicGroups': '公开群组',
             'menu.raiseHand': '举手',
