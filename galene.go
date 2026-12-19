@@ -52,6 +52,8 @@ func main() {
 	var cpuprofile, memprofile, mutexprofile, httpAddr string
 	var udpRange, trustedProxies string
 	var bindStreamAddress bool
+	var icePublicAddress string
+	var udpLoopbackOnly bool
 	var showVersion bool
 
 	flag.StringVar(&httpAddr, "http", ":8443", "web server `address`")
@@ -79,6 +81,12 @@ func main() {
 		"store mutex profile in `file`")
 	flag.StringVar(&udpRange, "udp-range", "",
 		"UDP `port` (multiplexing) or port1-port2 (range)")
+	// [Tunnel patch] Options for running behind a UDP tunnel that forwards
+	// a public port to 127.0.0.1.
+	flag.StringVar(&icePublicAddress, "ice-public-address", "",
+		"advertise this external `IP` in host ICE candidates (NAT 1:1)")
+	flag.BoolVar(&udpLoopbackOnly, "udp-loopback-only", false,
+		"bind the UDP multiplexer on loopback only (for UDP tunnels)")
 	flag.BoolVar(&group.UseMDNS, "mdns", false, "gather mDNS addresses")
 	flag.BoolVar(&ice.ICERelayOnly, "relay-only", false,
 		"require use of TURN relays for all media traffic")
@@ -99,6 +107,11 @@ func main() {
 	flag.BoolVar(&showVersion, "version", false,
 		"print the version and exit")
 	flag.Parse()
+
+	// [Tunnel patch] These must be set before SetUDPMux and before any
+	// peer connection is created (i.e. before the web server starts).
+	group.ICEPublicAddress = icePublicAddress
+	group.UDPLoopbackOnly = udpLoopbackOnly
 
 	webserver.SetBindStreamToAddress(bindStreamAddress)
 	if err := webserver.SetTrustedProxies(trustedProxies); err != nil {

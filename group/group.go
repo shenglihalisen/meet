@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log"
 	"maps"
+	"net"
 	"net/url"
 	"os"
 	"path"
@@ -28,6 +29,15 @@ var Directory, DataDirectory string
 var UseMDNS bool
 var UDPMin, UDPMax uint16
 var udpMux ice.UDPMux
+
+// [Tunnel patch] Advertise this external IP for host candidates (NAT 1:1)
+// instead of the local interface addresses, so that clients behind a tunnel
+// can reach the server at its public endpoint.
+var ICEPublicAddress string
+
+// [Tunnel patch] Bind the UDP multiplexer on the loopback interface only.
+// Used when an external UDP tunnel forwards the public port to 127.0.0.1.
+var UDPLoopbackOnly bool
 
 var ErrUsernameRequired = errors.New("username required")
 
@@ -562,8 +572,22 @@ func SetUDPMux(port int) error {
 	if err != nil {
 		return err
 	}
-	udpMux, err = ice.NewMultiUDPMuxFromPort(port,
-		ice.UDPMuxFromPortWithNet(n))
+	opts := []ice.UDPMuxFromPortOption{
+		ice.UDPMuxFromPortWithNet(n),
+	}
+	// [Tunnel patch] When a UDP tunnel delivers the public port to
+	// 127.0.0.1, listen on loopback only: that is the address the tunnel
+	// connects to, and the only one that will ever see traffic.
+	if UDPLoopbackOnly {
+		opts = append(opts,
+			ice.UDPMuxFromPortWithNetworks(ice.NetworkTypeUDP4),
+			ice.UDPMuxFromPortWithLoopback(),
+			ice.UDPMuxFromPortWithIPFilter(func(ip net.IP) bool {
+				return ip.IsLoopback()
+			}),
+		)
+	}
+	udpMux, err = ice.NewMultiUDPMuxFromPort(port, opts...)
 	if err != nil {
 		return err
 	}
@@ -573,6 +597,13 @@ func SetUDPMux(port int) error {
 
 func APIFromCodecs(codecs []webrtc.RTPCodecParameters) (*webrtc.API, error) {
 	s := webrtc.SettingEngine{}
+	// [Tunnel patch] Rewrite host candidate addresses to the public IP the
+	// tunnel exposes. The port is the UDP mux port, which the tunnel maps
+	// 1:1 to the same public port.
+	if ICEPublicAddress != "" {
+		s.SetNAT1To1IPs([]string{ICEPublicAddress},
+			webrtc.ICECandidateTypeHost)
+	}
 	s.SetSRTPReplayProtectionWindow(512)
 	// Sozvon: read whole whatever the ICE layer reads whole (udpsize.go).
 	s.SetReceiveMTU(ReceiveMTU)
